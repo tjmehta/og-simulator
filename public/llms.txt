@@ -12,7 +12,7 @@ OG Simulator does not fetch or check tags on your own site. It serves test tags 
 
 - Title and description, served as og:title, og:description, twitter:title and twitter:description.
 - Site name (og:site_name). The og:type defaults to website and twitter:card defaults to summary_large_image.
-- Custom meta tags that override og:title, og:description, og:url, og:type, og:site_name, og:locale, twitter:card, twitter:title or twitter:description. Tags whose names do not start with og: or twitter: are added as plain meta name tags.
+- Custom meta tags that override og:title, og:description, og:url, og:type, og:site_name, og:locale, twitter:card, twitter:title or twitter:description. Tags whose names do not start with og: or twitter: are added as plain meta name tags. Other og: and twitter: names, such as twitter:site or og:image:alt, are not served.
 - Images: a generated gradient placeholder (600×315, 1200×630, 1920×1080 or a custom width and height) or your own image URL fetched through a proxy. Each image can have its own load delay.
 - A page load delay that makes the page's meta tags arrive late.
 

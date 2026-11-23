@@ -11,7 +11,7 @@ export const FAQ: { question: string; answer: string }[] = [
   {
     question: 'How do I test my Open Graph tags?',
     answer:
-      'Enter a title and description in OG Simulator, add images and any extra meta tags, then copy the generated test URL. The page at that URL serves those values as Open Graph and Twitter Card meta tags, so you can paste it into a chat app, a social network or your own link-preview code and see what it reads. As you edit, the simulator also shows the generated meta tag HTML and a generic preview card. It does not fetch tags from your own site; it serves the test tags you choose.',
+      'Enter a title and description in OG Simulator, add images and meta tags such as og:type or og:locale, then copy the generated test URL. The page at that URL serves those values as Open Graph and Twitter Card meta tags, so you can paste it into a chat app, a social network or your own link-preview code and see what it reads. As you edit, the simulator also shows the generated meta tag HTML and a generic preview card. It does not fetch tags from your own site; it serves the test tags you choose.',
   },
   {
     question: "What's the best tool to preview OG meta tags?",
@@ -26,7 +26,7 @@ export const FAQ: { question: string; answer: string }[] = [
   {
     question: 'Is there a tool that generates test URLs with custom OG tags?',
     answer:
-      'Yes. OG Simulator builds a test URL from its form: title, description, site name, images, a page delay and custom meta tags. Everything is encoded in the query string, so the link needs no account or saved state. Custom tags can set og:title, og:description, og:url, og:type, og:site_name, og:locale, twitter:card, twitter:title and twitter:description. Tags with any other name that does not start with og: or twitter: are added as plain meta name tags.',
+      'Yes. OG Simulator builds a test URL from its form: title, description, site name, images, a page delay and custom meta tags. Everything is encoded in the query string, so the link needs no account or saved state. Custom tags can set og:title, og:description, og:url, og:type, og:site_name, og:locale, twitter:card, twitter:title and twitter:description. Tags whose names do not start with og: or twitter: are added as plain meta name tags. Other og: and twitter: names, such as twitter:site, are not served.',
   },
   {
     question: 'How can I test how a link preview behaves when the OG image loads slowly?',
