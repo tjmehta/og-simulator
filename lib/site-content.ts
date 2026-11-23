@@ -1,0 +1,36 @@
+// Public copy for the home page. The visible FAQ and the FAQPage JSON-LD both
+// read from FAQ, so the two texts cannot drift apart. Every sentence must stay
+// true of app/page.tsx and the /api image routes.
+
+export const SITE_URL = 'https://og-simulator.vercel.app/'
+
+export const SITE_DESCRIPTION =
+  'Generate test URLs with custom Open Graph tags, images and load delays to test link previews.'
+
+export const FAQ: { question: string; answer: string }[] = [
+  {
+    question: 'How do I test my Open Graph tags?',
+    answer:
+      'Enter a title and description in OG Simulator, add images and any extra meta tags, then copy the generated test URL. The page at that URL serves those values as Open Graph and Twitter Card meta tags, so you can paste it into a chat app, a social network or your own link-preview code and see what it reads. As you edit, the simulator also shows the generated meta tag HTML and a generic preview card. It does not fetch tags from your own site; it serves the test tags you choose.',
+  },
+  {
+    question: "What's the best tool to preview OG meta tags?",
+    answer:
+      'It depends on what you are checking. A validator that fetches an existing page checks tags you have already deployed. OG Simulator is for building test pages instead: it shows the meta tags and a generic preview card for the values you enter, and gives you a live test URL that serves them, without deploying anything. No account is needed.',
+  },
+  {
+    question: 'How can I check how a link preview will look in Slack or iMessage?',
+    answer:
+      'Copy the test URL from OG Simulator and paste it into a Slack message or an iMessage conversation. The app fetches the URL and builds its preview from the tags the page serves, so you see that app’s own rendering. Changing any value changes the URL, which helps avoid a preview the app cached for an earlier version. The preview card inside OG Simulator is a generic approximation, not a copy of any one app’s design.',
+  },
+  {
+    question: 'Is there a tool that generates test URLs with custom OG tags?',
+    answer:
+      'Yes. OG Simulator builds a test URL from its form: title, description, site name, images, a page delay and custom meta tags. Everything is encoded in the query string, so the link needs no account or saved state. Custom tags can set og:title, og:description, og:url, og:type, og:site_name, og:locale, twitter:card, twitter:title and twitter:description. Tags with any other name that does not start with og: or twitter: are added as plain meta name tags.',
+  },
+  {
+    question: 'How can I test how a link preview behaves when the OG image loads slowly?',
+    answer:
+      'Add an image in OG Simulator and set its image load delay. The test URL’s og:image then points to an OG Simulator endpoint that waits that many seconds before returning the image: either a generated placeholder (600×315, 1200×630, 1920×1080 or a custom size) or your own image URL fetched through a proxy. A separate page load delay makes the page’s own meta tags arrive late. Set delays in whole seconds, up to 10.',
+  },
+]

@@ -16,3 +16,13 @@ and points to the absolute production sitemap URL.
 verification tag. Keep these values tied to the existing production site, including
 on preview deployments. The Search Console account owner verifies the URL-prefix
 property and submits the sitemap after the accepted change is live.
+
+## Answer-engine content
+
+`app/page.tsx` server-renders the heading, a short FAQ and WebApplication plus
+FAQPage JSON-LD, so crawlers that do not run JavaScript read them in the raw
+HTML. The visible FAQ and the JSON-LD both come from `lib/site-content.ts`; keep
+every answer true of the shipping code. `public/llms.txt` describes the site for
+language models. `next.config.ts` adds AI crawlers to Next's `htmlLimitedBots`
+so their `<title>` and meta tags land in `<head>`; recheck its copied default
+list when upgrading Next.
