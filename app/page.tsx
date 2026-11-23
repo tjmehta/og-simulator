@@ -12,7 +12,7 @@ export async function generateMetadata({ searchParams }: {
   const description = params.description as string || SITE_DESCRIPTION
   const url = params.url as string || ''
   const siteName = params.site_name as string || 'OG Simulator'
-  const delay = parseInt(params.delay as string || '0')
+  const delay = parseFloat(params.delay as string || '0')
 
   // Handle meta tags from arrays
   const metaTagNames = Array.isArray(params.meta_tag_name) ? params.meta_tag_name : (params.meta_tag_name ? [params.meta_tag_name] : [])
@@ -80,11 +80,11 @@ export async function generateMetadata({ searchParams }: {
 
     if (imageUrl && imageType === 'external') {
       // External image with proxy
-      finalImageUrl = `${baseUrl}/api/image-proxy?url=${encodeURIComponent(imageUrl)}&delay=${parseInt(imageDelay)}`
+      finalImageUrl = `${baseUrl}/api/image-proxy?url=${encodeURIComponent(imageUrl)}&delay=${parseFloat(imageDelay)}`
     } else if (imageType === 'generate' || imageSize || imageWidth || imageHeight) {
       // Generated image
       const imgParams = new URLSearchParams()
-      imgParams.set('delay', parseInt(imageDelay).toString())
+      imgParams.set('delay', parseFloat(imageDelay).toString())
       if (imageSize && imageSize !== 'custom') {
         imgParams.set('size', imageSize)
       } else {

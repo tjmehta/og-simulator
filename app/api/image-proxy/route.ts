@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url)
   const imageUrl = searchParams.get('url')
-  const delay = parseInt(searchParams.get('delay') || '0')
+  const delay = parseFloat(searchParams.get('delay') || '0')
 
   if (!imageUrl) {
     return new NextResponse('Missing image URL', { status: 400 })

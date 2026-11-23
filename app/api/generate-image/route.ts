@@ -5,7 +5,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url)
   const width = parseInt(searchParams.get('width') || '1200')
   const height = parseInt(searchParams.get('height') || '630')
-  const delay = parseInt(searchParams.get('delay') || '0')
+  const delay = parseFloat(searchParams.get('delay') || '0')
   const size = searchParams.get('size') // 'small', 'medium', 'large'
 
   // Handle preset sizes

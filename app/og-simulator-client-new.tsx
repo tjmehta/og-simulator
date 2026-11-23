@@ -34,7 +34,7 @@ export default function OGSimulatorClientNew() {
 
   const [title, setTitle] = useState(searchParams.get('title') || 'Test Page Title')
   const [description, setDescription] = useState(searchParams.get('description') || 'Test page description for OG tag generation')
-  const [delay, setDelay] = useState([parseInt(searchParams.get('delay') || '0')])
+  const [delay, setDelay] = useState([parseFloat(searchParams.get('delay') || '0')])
   const [images, setImages] = useState<ImageConfig[]>(() => {
     const imageUrls = searchParams.getAll('image')
     const imageTypes = searchParams.getAll('image_type')
@@ -734,7 +734,7 @@ export default function OGSimulatorClientNew() {
                   HTML OG Tags Preview
                 </CardTitle>
                 <CardDescription>
-                  Raw HTML meta tags that will be generated for your page
+                  An approximate preview of the meta tags. The test URL is what apps read, and it can differ.
                 </CardDescription>
               </CardHeader>
               <CardContent>

@@ -11,12 +11,12 @@ export const FAQ: { question: string; answer: string }[] = [
   {
     question: 'How do I test my Open Graph tags?',
     answer:
-      'Enter a title and description in OG Simulator, add images and meta tags such as og:type or og:locale, then copy the generated test URL. The page at that URL serves those values as Open Graph and Twitter Card meta tags, so you can paste it into a chat app, a social network or your own link-preview code and see what it reads. As you edit, the simulator also shows the generated meta tag HTML and a generic preview card. It does not fetch tags from your own site; it serves the test tags you choose.',
+      'Enter a title and description in OG Simulator, add images and meta tags such as og:type or og:locale, then copy the generated test URL. The page at that URL serves those values as Open Graph and Twitter Card meta tags, so you can paste it into a chat app, a social network or your own link-preview code and see what it reads. As you edit, the simulator also shows a generic preview card and an approximate preview of the meta tag HTML; the test URL is what apps read. It does not fetch tags from your own site; it serves the test tags you choose.',
   },
   {
     question: "What's the best tool to preview OG meta tags?",
     answer:
-      'It depends on what you are checking. A validator that fetches an existing page checks tags you have already deployed. OG Simulator is for building test pages instead: it shows the meta tags and a generic preview card for the values you enter, and gives you a live test URL that serves them, without deploying anything. No account is needed.',
+      'It depends on what you are checking. A validator that fetches an existing page checks tags you have already deployed. OG Simulator is for building test pages instead: it shows a generic preview card and an approximate meta tag preview for the values you enter, and gives you a live test URL that serves Open Graph and Twitter Card tags built from them, without deploying anything. No account is needed.',
   },
   {
     question: 'How can I check how a link preview will look in Slack or iMessage?',
@@ -31,6 +31,6 @@ export const FAQ: { question: string; answer: string }[] = [
   {
     question: 'How can I test how a link preview behaves when the OG image loads slowly?',
     answer:
-      'Add an image in OG Simulator and set its image load delay. The test URL’s og:image then points to an OG Simulator endpoint that waits that many seconds before returning the image: either a generated placeholder (600×315, 1200×630, 1920×1080 or a custom size) or your own image URL fetched through a proxy. A separate page load delay makes the page’s own meta tags arrive late. Set delays in whole seconds, up to 10.',
+      'Add an image in OG Simulator and set its image load delay. The test URL’s og:image then points to an OG Simulator endpoint that waits that many seconds before returning the image: either a generated placeholder (600×315, 1200×630, 1920×1080 or a custom size) or your own image URL fetched through a proxy. A separate page load delay makes the page’s own meta tags arrive late. The form’s sliders set each delay from 0 to 10 seconds in half-second steps.',
   },
 ]
