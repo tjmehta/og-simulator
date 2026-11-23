@@ -1,0 +1,29 @@
+# OG Simulator
+
+> OG Simulator generates test URLs that serve the Open Graph and Twitter Card meta tags, images and load delays you choose. Use it to test link previews in chat apps and social networks, or to test your own code that reads link previews. No account is needed.
+
+OG Simulator does not fetch or check tags on your own site. It serves test tags you choose: you fill in a form, copy the generated test URL and paste it wherever you want to see a link preview. Each test URL encodes its settings in the query string, so it needs no saved state.
+
+## Pages
+
+- [OG Simulator](https://og-simulator.vercel.app/): the simulator form, a generic preview card, an approximate preview of the meta tag HTML and a short FAQ.
+
+## What a test URL can set
+
+- Title and description, served as og:title, og:description, twitter:title and twitter:description.
+- Site name (og:site_name). The og:type defaults to website and twitter:card defaults to summary_large_image.
+- Custom meta tags that override og:title, og:description, og:url, og:type, og:site_name, og:locale, twitter:card, twitter:title or twitter:description. Tags whose names do not start with og: or twitter: are added as plain meta name tags. Other og: and twitter: names, such as twitter:site or og:image:alt, are not served.
+- Images: a generated gradient placeholder (600×315, 1200×630, 1920×1080 or a custom width and height) or your own image URL fetched through a proxy. Each image can have its own load delay.
+- A page load delay that makes the page's meta tags arrive late.
+
+The form's sliders set each delay from 0 to 10 seconds in half-second steps.
+
+## Example test URL
+
+https://og-simulator.vercel.app/?title=Hello&description=Slow+image+test&site_name=Example&image=&image_type=generate&image_delay=3&image_size=medium
+
+This URL serves og:title "Hello" and an og:image that waits 3 seconds before returning a 1200×630 placeholder.
+
+## Source
+
+- [GitHub repository](https://github.com/tjmehta/og-simulator)

@@ -34,7 +34,7 @@ export default function OGSimulatorClientNew() {
 
   const [title, setTitle] = useState(searchParams.get('title') || 'Test Page Title')
   const [description, setDescription] = useState(searchParams.get('description') || 'Test page description for OG tag generation')
-  const [delay, setDelay] = useState([parseInt(searchParams.get('delay') || '0')])
+  const [delay, setDelay] = useState([parseFloat(searchParams.get('delay') || '0')])
   const [images, setImages] = useState<ImageConfig[]>(() => {
     const imageUrls = searchParams.getAll('image')
     const imageTypes = searchParams.getAll('image_type')
@@ -293,18 +293,6 @@ export default function OGSimulatorClientNew() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 dark:from-gray-900 dark:to-gray-800 p-4">
-      <div className="container mx-auto max-w-6xl">
-        {/* Header */}
-        <div className="text-center mb-8 pt-8">
-          <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-2">
-            OG Simulator
-          </h1>
-          <p className="text-lg text-gray-600 dark:text-gray-300">
-            Generate test URLs with dynamic OG tags including images
-          </p>
-        </div>
-
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           {/* Input Form */}
           <Card className="h-fit">
@@ -727,9 +715,9 @@ export default function OGSimulatorClientNew() {
                     <div className="font-semibold text-blue-600 dark:text-blue-400 text-sm mb-1">
                       {metaTags.find(tag => tag.name === 'og:site_name')?.value || 'No site name'}
                     </div>
-                    <h3 className="font-bold text-lg text-gray-900 dark:text-white line-clamp-2">
+                    <p className="font-bold text-lg text-gray-900 dark:text-white line-clamp-2">
                       {title || 'No title provided'}
-                    </h3>
+                    </p>
                     <p className="text-gray-600 dark:text-gray-300 text-sm mt-1 line-clamp-2">
                       {description || 'No description provided'}
                     </p>
@@ -746,7 +734,7 @@ export default function OGSimulatorClientNew() {
                   HTML OG Tags Preview
                 </CardTitle>
                 <CardDescription>
-                  Raw HTML meta tags that will be generated for your page
+                  An approximate preview of the meta tags. The test URL is what apps read, and it can differ.
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -866,7 +854,5 @@ ${firstValidUrlAbs ? `<meta name="twitter:image" content="${firstValidUrlAbs}" /
             )}
           </div>
         </div>
-      </div>
-    </div>
   )
 }
