@@ -238,7 +238,7 @@ def summarize(status, headers, body, elapsed):
 def expect_refusal(r, c, name, path, status, timeout=CLIENT_TIMEOUT_S, max_elapsed=None):
     st, h, body, t = c.get(path, timeout=timeout)
     ok = (
-        st == status
+        (st in status if isinstance(status, tuple) else st == status)
         and len(body) <= 200
         and h.get("x-content-type-options") == "nosniff"
         and (h.get("content-type") or "").startswith("text/plain")
@@ -282,7 +282,7 @@ def reserved_literal_checks(r, c, blocked_port):
         f"2130706433:{blocked_port}",
         f"0x7f.0.0.1:{blocked_port}",
         f"[::1]:{blocked_port}",
-        f"[::ffff:127.0.0.1]:{blocked_port}",
+        f"[::ffff:7f00:1]:{blocked_port}",
         "0.0.0.0",
         "10.0.0.1",
         "172.16.0.1",
@@ -300,6 +300,10 @@ def reserved_literal_checks(r, c, blocked_port):
     ]
     for host in hosts:
         expect_refusal(r, c, f"proxy: reserved {host} -> 403", proxy(f"http://{host}/photo.jpg"), 403, max_elapsed=5)
+    # Vercel's Node 22 runtime fails to parse the dotted IPv4-mapped spelling
+    # (400) where local Node 24 parses it (403). Both refuse before connecting.
+    expect_refusal(r, c, f"proxy: reserved [::ffff:127.0.0.1]:{blocked_port} -> 400 or 403",
+                   proxy(f"http://[::ffff:127.0.0.1]:{blocked_port}/photo.jpg"), (400, 403), max_elapsed=5)
 
 
 def stub_checks(r, c, allowed, blocked_port, fixtures, hits):
