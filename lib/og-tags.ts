@@ -70,14 +70,28 @@ function finiteDelay(value: string | undefined): number {
   return Number.isFinite(delay) ? delay : 0
 }
 
-// A custom width or height is known exactly only when it is absent (the
-// generator's default) or a plain positive integer.
+// The generator's custom sides: whole numbers from 100 to 2000, or its
+// 1200x630 default when absent. The builder states a width and height only
+// for values the generator accepts, so og:image:width/height are exact.
+const MIN_SIDE = 100
+const MAX_SIDE = 2000
 function exactDimension(value: string, fallback: number): number | undefined {
   if (value === '') return fallback
-  return /^[1-9]\d*$/.test(value) ? Number(value) : undefined
+  if (!/^\d{1,4}$/.test(value)) return undefined
+  const side = Number(value)
+  return side >= MIN_SIDE && side <= MAX_SIDE ? side : undefined
 }
 
-function buildImages(params: URLSearchParams, baseUrl: string, alt: string | undefined): ImageTag[] {
+export type ImageParam =
+  | { kind: 'external'; url: string; delay: number }
+  | { kind: 'generate'; delay: number; size: string; width: string; height: string }
+
+/**
+ * The images a test URL asks for, in order, by the rules the served tags use.
+ * The form loads a test URL through this too, so a URL from any version of
+ * the form fills it with exactly the images that URL serves.
+ */
+export function parseImageParams(params: URLSearchParams): ImageParam[] {
   const images = params.getAll('image')
   const types = params.getAll('image_type')
   const delays = params.getAll('image_delay')
@@ -85,7 +99,7 @@ function buildImages(params: URLSearchParams, baseUrl: string, alt: string | und
   const heights = params.getAll('image_height')
   const sizes = params.getAll('image_size')
   const count = Math.max(images.length, types.length, delays.length, widths.length, heights.length, sizes.length)
-  const result: ImageTag[] = []
+  const result: ImageParam[] = []
 
   for (let i = 0; i < count; i++) {
     const url = images[i] || ''
@@ -95,33 +109,39 @@ function buildImages(params: URLSearchParams, baseUrl: string, alt: string | und
     const height = heights[i] || ''
     const size = sizes[i] || ''
 
-    if (!url && !type && !width && !height && !size) continue
-
-    if (url && type === 'external') {
-      const proxy = `${baseUrl}/api/image-proxy?url=${encodeURIComponent(url)}&delay=${delay}`
-      result.push({ url: new URL(proxy).href, ...(alt && { alt }) })
-    } else if (type === 'generate' || size || width || height) {
-      const query = new URLSearchParams()
-      query.set('delay', delay.toString())
-      let dimensions: [number | undefined, number | undefined]
-      if (size && size !== 'custom') {
-        query.set('size', size)
-        dimensions = GENERATED_SIZES[size] ?? DEFAULT_GENERATED_SIZE
-      } else {
-        if (width) query.set('width', width)
-        if (height) query.set('height', height)
-        dimensions = [exactDimension(width, DEFAULT_GENERATED_SIZE[0]), exactDimension(height, DEFAULT_GENERATED_SIZE[1])]
-      }
-      const [w, h] = dimensions
-      result.push({
-        url: new URL(`${baseUrl}/api/generate-image?${query.toString()}`).href,
-        ...(w !== undefined && h !== undefined && { width: w, height: h }),
-        type: 'image/png',
-        ...(alt && { alt }),
-      })
-    }
+    if (url && type === 'external') result.push({ kind: 'external', url, delay })
+    else if (type === 'generate' || size || width || height) result.push({ kind: 'generate', delay, size, width, height })
+    // Anything else, such as an image URL with no image_type, serves no image.
   }
   return result
+}
+
+function buildImages(params: URLSearchParams, baseUrl: string, alt: string | undefined): ImageTag[] {
+  return parseImageParams(params).map((image) => {
+    if (image.kind === 'external') {
+      const proxy = `${baseUrl}/api/image-proxy?url=${encodeURIComponent(image.url)}&delay=${image.delay}`
+      return { url: new URL(proxy).href, ...(alt && { alt }) }
+    }
+    const { delay, size, width, height } = image
+    const query = new URLSearchParams()
+    query.set('delay', delay.toString())
+    let dimensions: [number | undefined, number | undefined]
+    if (size && size !== 'custom') {
+      query.set('size', size)
+      dimensions = GENERATED_SIZES[size] ?? DEFAULT_GENERATED_SIZE
+    } else {
+      if (width) query.set('width', width)
+      if (height) query.set('height', height)
+      dimensions = [exactDimension(width, DEFAULT_GENERATED_SIZE[0]), exactDimension(height, DEFAULT_GENERATED_SIZE[1])]
+    }
+    const [w, h] = dimensions
+    return {
+      url: new URL(`${baseUrl}/api/generate-image?${query.toString()}`).href,
+      ...(w !== undefined && h !== undefined && { width: w, height: h }),
+      type: 'image/png',
+      ...(alt && { alt }),
+    }
+  })
 }
 
 /**
@@ -244,7 +264,7 @@ export function servedTagsToHtml(tags: ServedTag[]): string {
     .map((tag) =>
       tag.kind === 'title'
         ? `<title>${escapeHtml(tag.content)}</title>`
-        : `<meta ${tag.attr}="${tag.key}" content="${escapeHtml(tag.content)}" />`,
+        : `<meta ${tag.attr}="${escapeHtml(tag.key)}" content="${escapeHtml(tag.content)}" />`,
     )
     .join('\n')
 }

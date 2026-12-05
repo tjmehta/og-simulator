@@ -54,6 +54,15 @@ const SETS = [
   ['legacy-site-name', 'title=Hello&description=Slow+image+test&site_name=Example&image=&image_type=generate&image_delay=3&image_size=medium', true],
   ['sparse', 'title=Hello', true],
   ['og-type-invalid', 'title=Bad+type&meta_tag_name=og%3Atype&meta_tag_value=foo', true],
+  ['quote-in-name', 'title=Q&meta_tag_name=foo%22bar&meta_tag_value=v', true],
+  // Older and hand-written test URLs: the form must load exactly what they serve.
+  ['v1-size-no-type', 'title=Z&image_size=medium', true],
+  ['v1-image-no-type', 'title=I&image=https%3A%2F%2Fpicsum.photos%2F800%2F400', true],
+  ['url-param', 'title=U&url=https%3A%2F%2Fexample.com%2Fpost', true],
+  // Sizes the generator does not take exactly get no og:image:width/height.
+  // Whether the image itself loads depends on the generator, so tags only.
+  ['generated-decimal', 'title=W&image=&image_type=generate&image_delay=0&image_size=&image_width=800.5&image_height=400', false],
+  ['generated-out-of-range', 'title=Big&image=&image_type=generate&image_delay=0&image_size=&image_width=5000&image_height=400', false],
 ]
 
 const ENTITIES = { amp: '&', quot: '"', lt: '<', gt: '>', apos: "'" }
@@ -104,8 +113,16 @@ const context = await browser.newContext({ viewport: { width: 1280, height: 900 
 let failures = 0
 if (BYPASS) {
   // Sets the bypass cookie for the base URL only, before any checked page loads.
+  // A failed navigation's error names the URL, so print it with the secret removed.
   const page = await context.newPage()
-  await page.goto(`${base}/?x-vercel-protection-bypass=${encodeURIComponent(BYPASS)}&x-vercel-set-bypass-cookie=true`)
+  try {
+    await page.goto(`${base}/?x-vercel-protection-bypass=${encodeURIComponent(BYPASS)}&x-vercel-set-bypass-cookie=true`)
+  } catch (error) {
+    const message = String(error?.message ?? error).split('\n')[0]
+    console.error(`bypass visit failed: ${message.split(BYPASS).join('<bypass>').split(encodeURIComponent(BYPASS)).join('<bypass>')}`)
+    await browser.close()
+    process.exit(1)
+  }
   await page.close()
 }
 
@@ -125,8 +142,12 @@ for (const [name, query, checkConsole] of SETS) {
   const { page, errors, status } = await openPage(url)
   const panel = page.locator('xpath=//*[contains(text(),"HTML OG Tags Preview")]/ancestor::*[.//pre][1]//pre')
   const panelText = (await panel.count()) === 1 ? await panel.innerText() : ''
+  // The page rewrites the address bar to the form's test URL; that URL must
+  // serve the same tags as the one we opened.
+  const rewritten = await page.evaluate(() => location.href)
   await page.close()
   const actual = tagLines(panelText)
+  const rewrittenLines = rewritten === url ? expected : tagLines((await servedHead(rewritten)).head)
 
   const problems = []
   if (served.status !== 200) problems.push(`  served status ${served.status}`)
@@ -135,6 +156,8 @@ for (const [name, query, checkConsole] of SETS) {
   if (!panelText) problems.push('  tag panel not found')
   const lines = diff(expected, actual)
   if (lines.length) problems.push(`  panel differs from served <head> on ${lines.length} line(s):`, ...lines)
+  const rewriteLines = diff(expected, rewrittenLines)
+  if (rewriteLines.length) problems.push(`  rewritten address serves different tags on ${rewriteLines.length} line(s):`, ...rewriteLines.map((line) => line.replace('panel: ', 'rewrite:')))
   if (checkConsole && errors.length) problems.push(`  console errors: ${JSON.stringify(errors)}`)
   failures += problems.length ? 1 : 0
   console.log(`${problems.length ? 'FAIL' : 'PASS'} ${name} (${expected.length} served tags${checkConsole ? `, ${errors.length} console errors` : ''})`)

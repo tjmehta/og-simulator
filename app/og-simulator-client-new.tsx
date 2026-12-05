@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Slider } from '@/components/ui/slider'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from 'sonner'
-import { buildServedTags, isServedTagName, OG_TYPES, servedTagsToHtml } from '@/lib/og-tags'
+import { buildServedTags, isServedTagName, OG_TYPES, parseImageParams, servedTagsToHtml } from '@/lib/og-tags'
 
 interface ImageConfig {
   id: string
@@ -40,41 +40,23 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
   const [title, setTitle] = useState(fromTestUrl ? searchParams.get('title') ?? '' : 'Test Page Title')
   const [description, setDescription] = useState(fromTestUrl ? searchParams.get('description') ?? '' : 'Test page description for OG tag generation')
   const [delay, setDelay] = useState([parseFloat(searchParams.get('delay') || '0')])
-  const [images, setImages] = useState<ImageConfig[]>(() => {
-    const imageUrls = searchParams.getAll('image')
-    const imageTypes = searchParams.getAll('image_type')
-    const imageDelays = searchParams.getAll('image_delay')
-    const imageWidths = searchParams.getAll('image_width')
-    const imageHeights = searchParams.getAll('image_height')
-    const imageSizes = searchParams.getAll('image_size')
-
-    if (imageUrls.length === 0 && imageTypes.length === 0) return []
-
-    const maxLength = Math.max(imageUrls.length, imageTypes.length, imageDelays.length, imageWidths.length, imageHeights.length, imageSizes.length)
-    const initialImages: ImageConfig[] = []
-
-    for (let i = 0; i < maxLength; i++) {
-      const imageUrl = imageUrls[i] || ''
-      const imageType = imageTypes[i] as 'generate' | 'external' || 'generate'
-      const imageDelay = parseFloat(imageDelays[i] || '0')
-      const imageWidth = imageWidths[i] || ''
-      const imageHeight = imageHeights[i] || ''
-      const imageSize = imageSizes[i] || ''
-
-      if (!imageUrl && !imageWidth && !imageHeight && !imageSize && imageType !== 'generate') continue
-
-      initialImages.push({
-        id: `img-${i}`,
-        type: imageType,
-        url: imageUrl || undefined,
-        width: imageWidth || undefined,
-        height: imageHeight || undefined,
-        size: imageSize || undefined,
-        delay: imageDelay
-      })
-    }
-    return initialImages
-  })
+  // Loaded by the rules the served tags use, so any test URL, including one
+  // from an older version of the form, fills the form with exactly the images
+  // it serves.
+  const [images, setImages] = useState<ImageConfig[]>(() =>
+    parseImageParams(searchParams).map((image, i) =>
+      image.kind === 'external'
+        ? { id: `img-${i}`, type: 'external', url: image.url, delay: image.delay }
+        : {
+            id: `img-${i}`,
+            type: 'generate',
+            size: image.size || undefined,
+            width: image.width || undefined,
+            height: image.height || undefined,
+            delay: image.delay,
+          },
+    ),
+  )
   const [metaTags, setMetaTags] = useState<MetaTag[]>(() => {
     const metaTagNames = searchParams.getAll('meta_tag_name')
     const metaTagValues = searchParams.getAll('meta_tag_value')
@@ -99,6 +81,12 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
         name: 'og:site_name',
         value: siteName
       })
+    }
+
+    // A hand-written url= parameter serves og:url, like site_name above.
+    const pageUrl = searchParams.get('url')
+    if (pageUrl && !urlMetaTags.some(tag => tag.name === 'og:url')) {
+      urlMetaTags.push({ id: 'url-compat', name: 'og:url', value: pageUrl })
     }
 
     return fromTestUrl ? urlMetaTags : [{ id: 'site-name', name: 'og:site_name', value: 'Test Site' }]
