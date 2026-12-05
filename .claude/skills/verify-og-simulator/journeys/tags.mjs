@@ -9,7 +9,9 @@
 // so tags land in <head>), renders the same URL in headless Chrome, and diffs
 // the two tag lists. playwright-core is installed outside the repo, in
 // $OG_VERIFY_TOOLS (default: $TMPDIR/og-verify-tools). Chrome comes from
-// $CHROME_PATH (default /usr/bin/google-chrome).
+// $CHROME_PATH (default /usr/bin/google-chrome). For a protected Vercel
+// preview, set $VERCEL_PROTECTION_BYPASS to the project's automation bypass
+// secret; it is sent only to the base URL and never printed.
 import { createRequire } from 'node:module'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
@@ -31,6 +33,7 @@ if (!existsSync(join(toolsDir, 'node_modules', 'playwright-core'))) {
 const { chromium } = createRequire(join(toolsDir, 'package.json'))('playwright-core')
 
 const SLACKBOT = 'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)'
+const BYPASS = process.env.VERCEL_PROTECTION_BYPASS || ''
 // Tags the layout and Next add to every page, whatever the test URL says.
 const SITE_TAGS = new Set(['charset', 'viewport', 'next-size-adjust', 'google-site-verification'])
 
@@ -81,7 +84,8 @@ function tagLines(html) {
 }
 
 async function servedHead(url) {
-  const response = await fetch(url, { headers: { 'user-agent': SLACKBOT } })
+  const headers = { 'user-agent': SLACKBOT, ...(BYPASS && { 'x-vercel-protection-bypass': BYPASS }) }
+  const response = await fetch(url, { headers })
   const body = await response.text()
   const end = body.indexOf('</head>')
   return { status: response.status, head: end < 0 ? '' : body.slice(0, end) }
@@ -98,6 +102,12 @@ function diff(expected, actual) {
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome' })
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
 let failures = 0
+if (BYPASS) {
+  // Sets the bypass cookie for the base URL only, before any checked page loads.
+  const page = await context.newPage()
+  await page.goto(`${base}/?x-vercel-protection-bypass=${encodeURIComponent(BYPASS)}&x-vercel-set-bypass-cookie=true`)
+  await page.close()
+}
 
 async function openPage(url) {
   const page = await context.newPage()
