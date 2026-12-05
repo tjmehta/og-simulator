@@ -26,3 +26,12 @@ every answer true of the shipping code. `public/llms.txt` describes the site for
 language models. `next.config.ts` adds AI crawlers to Next's `htmlLimitedBots`
 so their `<title>` and meta tags land in `<head>`; recheck its copied default
 list when upgrading Next.
+
+## Served tags
+
+`lib/og-tags.ts` turns a test URL's query parameters into the tags it serves.
+`generateMetadata` in `app/page.tsx` serves that list, and the "HTML OG Tags
+Preview" panel and Copy HTML print the same list, so the panel always shows
+what the test URL serves. `.claude/skills/verify-og-simulator/journeys/tags.mjs`
+checks this against a running build:
+`node .claude/skills/verify-og-simulator/journeys/tags.mjs http://localhost:3000`.

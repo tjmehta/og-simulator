@@ -1,6 +1,6 @@
 // Public copy for the home page. The visible FAQ and the FAQPage JSON-LD both
 // read from FAQ, so the two texts cannot drift apart. Every sentence must stay
-// true of app/page.tsx and the /api image routes.
+// true of lib/og-tags.ts, app/page.tsx and the /api image routes.
 
 export const SITE_URL = 'https://og-simulator.vercel.app/'
 
@@ -11,12 +11,12 @@ export const FAQ: { question: string; answer: string }[] = [
   {
     question: 'How do I test my Open Graph tags?',
     answer:
-      'Enter a title and description in OG Simulator, add images and meta tags such as og:type or og:locale, then copy the generated test URL. The page at that URL serves those values as Open Graph and Twitter Card meta tags, so you can paste it into a chat app, a social network or your own link-preview code and see what it reads. As you edit, the simulator also shows a generic preview card and an approximate preview of the meta tag HTML; the test URL is what apps read. It does not fetch tags from your own site; it serves the test tags you choose.',
+      'Enter a title and description in OG Simulator, add images and meta tags such as og:type or og:locale, then copy the generated test URL. The page at that URL serves those values as Open Graph and Twitter Card meta tags, so you can paste it into a chat app, a social network or your own link-preview code and see what it reads. As you edit, the simulator also shows a generic preview card and the title and meta tags built from your values, exactly as the test URL serves them. It does not fetch tags from your own site; it serves the test tags you choose.',
   },
   {
     question: "What's the best tool to preview OG meta tags?",
     answer:
-      'It depends on what you are checking. A validator that fetches an existing page checks tags you have already deployed. OG Simulator is for building test pages instead: it shows a generic preview card and an approximate meta tag preview for the values you enter, and gives you a live test URL that serves Open Graph and Twitter Card tags built from them, without deploying anything. No account is needed.',
+      'It depends on what you are checking. A validator that fetches an existing page checks tags you have already deployed. OG Simulator is for building test pages instead: it shows a generic preview card and the meta tags built from the values you enter, exactly as its test URL serves them, and gives you that live test URL, without deploying anything. No account is needed.',
   },
   {
     question: 'How can I check how a link preview will look in Slack or iMessage?',
@@ -26,7 +26,7 @@ export const FAQ: { question: string; answer: string }[] = [
   {
     question: 'Is there a tool that generates test URLs with custom OG tags?',
     answer:
-      'Yes. OG Simulator builds a test URL from its form: title, description, site name, images, a page delay and custom meta tags. Everything is encoded in the query string, so the link needs no account or saved state. Custom tags can set og:title, og:description, og:url, og:type, og:site_name, og:locale, twitter:card, twitter:title and twitter:description. Tags whose names do not start with og: or twitter: are added as plain meta name tags. Other og: and twitter: names, such as twitter:site, are not served.',
+      'Yes. OG Simulator builds a test URL from its form: title, description, site name, images, a page delay and custom meta tags. Everything is encoded in the query string, so the link needs no account or saved state. Custom tags can set og:title, og:description, og:url, og:type, og:site_name, og:locale, og:image:alt, twitter:card, twitter:site, twitter:creator, twitter:title and twitter:description. og:type must be an Open Graph type such as website or article, and og:image:alt is added to each image. Tags whose names do not start with og: or twitter: are added as plain meta name tags. Other og: and twitter: names are not served. Generated images also get og:image:width, og:image:height and og:image:type.',
   },
   {
     question: 'How can I test how a link preview behaves when the OG image loads slowly?',

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { useSearchParams, useRouter } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Slider } from '@/components/ui/slider'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from 'sonner'
+import { buildServedTags, isServedTagName, OG_TYPES, servedTagsToHtml } from '@/lib/og-tags'
 
 interface ImageConfig {
   id: string
@@ -28,12 +29,16 @@ interface MetaTag {
   value: string
 }
 
-export default function OGSimulatorClientNew() {
+// baseUrl comes from the server, so the test URL and image URLs render the
+// same text on the server and in the browser.
+export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
   const searchParams = useSearchParams()
-  const router = useRouter()
+  // A test URL fills the form with exactly its own values, so the tag panel
+  // shows what that URL serves. Only a bare visit starts from sample values.
+  const fromTestUrl = searchParams.toString() !== ''
 
-  const [title, setTitle] = useState(searchParams.get('title') || 'Test Page Title')
-  const [description, setDescription] = useState(searchParams.get('description') || 'Test page description for OG tag generation')
+  const [title, setTitle] = useState(fromTestUrl ? searchParams.get('title') ?? '' : 'Test Page Title')
+  const [description, setDescription] = useState(fromTestUrl ? searchParams.get('description') ?? '' : 'Test page description for OG tag generation')
   const [delay, setDelay] = useState([parseFloat(searchParams.get('delay') || '0')])
   const [images, setImages] = useState<ImageConfig[]>(() => {
     const imageUrls = searchParams.getAll('image')
@@ -59,7 +64,7 @@ export default function OGSimulatorClientNew() {
       if (!imageUrl && !imageWidth && !imageHeight && !imageSize && imageType !== 'generate') continue
 
       initialImages.push({
-        id: `img-${i}-${Date.now()}`,
+        id: `img-${i}`,
         type: imageType,
         url: imageUrl || undefined,
         width: imageWidth || undefined,
@@ -81,7 +86,7 @@ export default function OGSimulatorClientNew() {
       const value = metaTagValues[i] || ''
       if (name && value) {
         urlMetaTags.push({
-          id: `meta-${i}-${Date.now()}`,
+          id: `meta-${i}`,
           name,
           value
         })
@@ -96,13 +101,11 @@ export default function OGSimulatorClientNew() {
       })
     }
 
-    return urlMetaTags.length > 0 ? urlMetaTags : [{ id: 'site-name', name: 'og:site_name', value: 'Test Site' }]
+    return fromTestUrl ? urlMetaTags : [{ id: 'site-name', name: 'og:site_name', value: 'Test Site' }]
   })
 
-
-
-  // Update browser URL as form changes
-  useEffect(() => {
+  // The test URL's query parameters, built from the form.
+  const getTestParams = () => {
     const params = new URLSearchParams()
 
     if (title) params.set('title', title)
@@ -143,6 +146,29 @@ export default function OGSimulatorClientNew() {
         }
       }
     })
+    return params
+  }
+
+  const testParams = getTestParams()
+  const testUrl = `${baseUrl}?${testParams.toString()}`
+  const servedTags = buildServedTags(testParams, baseUrl)
+  const servedTagsHtml = servedTagsToHtml(servedTags)
+  const servedContent = (key: string) =>
+    servedTags.find((tag) => tag.kind === 'meta' && tag.key === key)?.content
+  const servedImageUrls = servedTags.flatMap((tag) =>
+    tag.kind === 'meta' && tag.key === 'og:image' ? [tag.content] : [],
+  )
+  // Form images that reach the test URL, in order; each serves one og:image.
+  const servedImageUrl = (image: ImageConfig): string | undefined => {
+    const index = images
+      .filter((img) => img.type === 'generate' || img.url)
+      .findIndex((img) => img.id === image.id)
+    return index < 0 ? undefined : servedImageUrls[index]
+  }
+
+  // Update browser URL as form changes
+  useEffect(() => {
+    const params = getTestParams()
 
     // Compare current URL params with new params (order-independent)
     const currentParams = new URLSearchParams(window.location.search)
@@ -223,73 +249,13 @@ export default function OGSimulatorClientNew() {
     setMetaTags(prev => prev.filter(tag => tag.id !== id))
   }
 
-  const getImageUrl = (image: ImageConfig, absolute = false) => {
-    const baseUrl = absolute && typeof window !== 'undefined' ? window.location.origin : ''
-
-    if (image.type === 'external' && image.url) {
-      if (image.delay > 0) {
-        return `${baseUrl}/api/image-proxy?url=${encodeURIComponent(image.url)}&delay=${image.delay}`
-      }
-      return absolute ? image.url : image.url
-    } else if (image.type === 'generate' && (image.size || image.width || image.height)) {
-      const params = new URLSearchParams()
-      params.set('delay', (image.delay).toString())
-      if (image.size && image.size !== 'custom') {
-        params.set('size', image.size)
-      } else {
-        if (image.width) params.set('width', image.width)
-        if (image.height) params.set('height', image.height)
-      }
-      return `${baseUrl}/api/generate-image?${params.toString()}`
+  const copyText = async (text: string, message: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      toast.success(message)
+    } catch {
+      toast.error('Copy failed. Select the text and copy it instead.')
     }
-    return null
-  }
-
-  // Helper function to generate the test URL for third-party applications
-  const getTestUrl = () => {
-    const params = new URLSearchParams()
-
-    if (title) params.set('title', title)
-    if (description) params.set('description', description)
-    if (delay[0] > 0) params.set('delay', delay[0].toString())
-
-    // Add all meta tags as arrays
-    metaTags.forEach((tag) => {
-      if (tag.name && tag.value) {
-        params.append('meta_tag_name', tag.name)
-        params.append('meta_tag_value', tag.value)
-      }
-    })
-
-    // Also add site_name for backward compatibility
-    const siteNameTag = metaTags.find(tag => tag.name === 'og:site_name')
-    if (siteNameTag?.value) params.set('site_name', siteNameTag.value)
-
-    // Add image parameters using arrays
-    images.forEach((image) => {
-      if (image.type === 'external' && image.url) {
-        params.append('image', image.url)
-        params.append('image_type', 'external')
-        params.append('image_delay', image.delay.toString())
-      } else if (image.type === 'generate') {
-        params.append('image', '') // Empty for generated images
-        params.append('image_type', 'generate')
-        params.append('image_delay', image.delay.toString())
-
-        if (image.size && image.size !== 'custom') {
-          params.append('image_size', image.size)
-          params.append('image_width', '')
-          params.append('image_height', '')
-        } else {
-          params.append('image_size', '')
-          params.append('image_width', image.width || '')
-          params.append('image_height', image.height || '')
-        }
-      }
-    })
-
-    const baseUrl = typeof window !== 'undefined' ? window.location.origin : ''
-    return `${baseUrl}?${params.toString()}`
   }
 
   return (
@@ -470,21 +436,14 @@ export default function OGSimulatorClientNew() {
                       </div>
 
                       {/* Image URL Preview */}
-                      {getImageUrl(image) && (
+                      {servedImageUrl(image) && (
                         <div className="space-y-2">
                           <div className="flex items-center justify-between">
                             <Label className="text-sm text-gray-700 dark:text-gray-300">
-                              {image.type === 'external' && image.delay > 0 ? 'Proxy URL:' :
-                               image.type === 'external' ? 'Direct URL:' : 'Generated URL:'}
+                              {image.type === 'external' ? 'Proxy URL:' : 'Generated URL:'}
                             </Label>
                             <Button
-                              onClick={async () => {
-                                const url = getImageUrl(image, true)
-                                if (url) {
-                                  await navigator.clipboard.writeText(url)
-                                  toast.success('Image URL copied!')
-                                }
-                              }}
+                              onClick={() => copyText(servedImageUrl(image) ?? '', 'Image URL copied!')}
                               size="sm"
                               variant="outline"
                             >
@@ -492,7 +451,7 @@ export default function OGSimulatorClientNew() {
                             </Button>
                           </div>
                           <div className="bg-white dark:bg-gray-900 p-2 rounded border text-xs font-mono break-all text-gray-600 dark:text-gray-400 max-h-20 overflow-y-auto">
-                            {getImageUrl(image, true)}
+                            {servedImageUrl(image)}
                           </div>
                         </div>
                       )}
@@ -540,6 +499,7 @@ export default function OGSimulatorClientNew() {
                                 <SelectItem value="og:type">og:type</SelectItem>
                                 <SelectItem value="og:url">og:url</SelectItem>
                                 <SelectItem value="og:locale">og:locale</SelectItem>
+                                <SelectItem value="og:image:alt">og:image:alt</SelectItem>
                                 <SelectItem value="article:author">article:author</SelectItem>
                                 <SelectItem value="article:published_time">article:published_time</SelectItem>
                                 <SelectItem value="twitter:card">twitter:card</SelectItem>
@@ -564,6 +524,21 @@ export default function OGSimulatorClientNew() {
                               onChange={(e) => updateMetaTag(tag.id, { value: e.target.value })}
                               placeholder="Enter tag value"
                             />
+                            {tag.name && tag.name !== 'custom' && tag.value && !isServedTagName(tag.name) && (
+                              <p className="text-xs text-amber-700 dark:text-amber-400 text-pretty">
+                                Not served. OG Simulator serves only the og: and twitter: tags listed in the FAQ.
+                              </p>
+                            )}
+                            {tag.name === 'og:type' && tag.value && !(OG_TYPES as readonly string[]).includes(tag.value) && (
+                              <p className="text-xs text-amber-700 dark:text-amber-400 text-pretty">
+                                Not served. og:type must be an Open Graph type such as website or article, so the test URL serves website.
+                              </p>
+                            )}
+                            {tag.name === 'og:image:alt' && tag.value && servedImageUrls.length === 0 && (
+                              <p className="text-xs text-amber-700 dark:text-amber-400 text-pretty">
+                                Not served until you add an image. og:image:alt describes each image.
+                              </p>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -578,10 +553,6 @@ export default function OGSimulatorClientNew() {
                     onClick={() => {
                       setTitle('Amazing Product')
                       setDescription('Discover our groundbreaking new product that will transform the way you work, play, and connect. Join thousands of satisfied customers who have already experienced the future.')
-                      console.log('setMetaTags', [
-                        { id: 'site-name', name: 'og:site_name', value: 'TechCorp' },
-                        { id: 'type', name: 'og:type', value: 'website' }
-                      ])
                       setMetaTags([
                         { id: 'site-name', name: 'og:site_name', value: 'TechCorp' },
                         { id: 'type', name: 'og:type', value: 'website' }
@@ -616,9 +587,6 @@ export default function OGSimulatorClientNew() {
                     onClick={() => {
                       setTitle('')
                       setDescription('')
-                      console.log('setMetaTags', [
-                        { id: 'site-name', name: 'og:site_name', value: 'Test Site' }
-                      ])
                       setMetaTags([
                         { id: 'site-name', name: 'og:site_name', value: 'Test Site' }
                       ])
@@ -654,11 +622,7 @@ export default function OGSimulatorClientNew() {
                   <div className="flex items-center gap-2">
                     <Label className="text-sm font-medium">Test URL:</Label>
                     <Button
-                      onClick={async () => {
-                        const url = getTestUrl()
-                        await navigator.clipboard.writeText(url)
-                        toast.success('Test URL copied to clipboard!')
-                      }}
+                      onClick={() => copyText(testUrl, 'Test URL copied to clipboard!')}
                       size="sm"
                       variant="outline"
                     >
@@ -666,7 +630,7 @@ export default function OGSimulatorClientNew() {
                     </Button>
                   </div>
                   <div className="bg-white dark:bg-gray-900 p-3 rounded border text-sm font-mono break-all text-gray-600 dark:text-gray-400 max-h-32 overflow-y-auto">
-                    {getTestUrl()}
+                    {testUrl}
                   </div>
                   <div className="text-xs text-gray-500 dark:text-gray-400">
                     💡 Third-party applications can crawl this URL to extract the dynamic OG tags generated from your parameters
@@ -689,8 +653,7 @@ export default function OGSimulatorClientNew() {
               <CardContent>
                 <div className="border rounded-lg p-4 bg-white dark:bg-gray-800 space-y-3">
                   {(() => {
-                    const firstValidImage = images.find((img) => getImageUrl(img))
-                    const firstValidUrl = firstValidImage ? getImageUrl(firstValidImage) : null
+                    const firstValidUrl = servedImageUrls[0]
                     return firstValidUrl ? (
                       <div className="w-full h-48 bg-gray-200 dark:bg-gray-700 rounded flex items-center justify-center overflow-hidden">
                         <img
@@ -713,13 +676,13 @@ export default function OGSimulatorClientNew() {
                   })()}
                   <div>
                     <div className="font-semibold text-blue-600 dark:text-blue-400 text-sm mb-1">
-                      {metaTags.find(tag => tag.name === 'og:site_name')?.value || 'No site name'}
+                      {servedContent('og:site_name')}
                     </div>
                     <p className="font-bold text-lg text-gray-900 dark:text-white line-clamp-2">
-                      {title || 'No title provided'}
+                      {servedContent('og:title')}
                     </p>
                     <p className="text-gray-600 dark:text-gray-300 text-sm mt-1 line-clamp-2">
-                      {description || 'No description provided'}
+                      {servedContent('og:description')}
                     </p>
                   </div>
                 </div>
@@ -734,59 +697,16 @@ export default function OGSimulatorClientNew() {
                   HTML OG Tags Preview
                 </CardTitle>
                 <CardDescription>
-                  An approximate preview of the meta tags. The test URL is what apps read, and it can differ.
+                  The tags the test URL serves for these values, as they appear in its &lt;head&gt;
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="bg-gray-900 text-green-400 p-4 rounded-lg font-mono text-sm overflow-x-auto">
-                  <pre className="whitespace-pre-wrap">
-{(() => {
-  const firstValidImage = images.find((img) => getImageUrl(img, true))
-  const firstValidUrlAbs = firstValidImage ? getImageUrl(firstValidImage, true) : ''
-  return `<!-- Basic Meta Tags -->
-<meta property="og:title" content="${title || 'Test Page Title'}" />
-<meta property="og:description" content="${description || 'Test page description for OG tag generation'}" />
-${metaTags.map(tag => `<meta property="${tag.name}" content="${tag.value}" />`).join('\n')}
-
-<!-- Image Meta Tags -->
-${images.map((image, index) => {
-  const imageUrl = getImageUrl(image, true)
-  return imageUrl ? `<meta property="og:image" content="${imageUrl}" />` : ''
-}).filter(Boolean).join('\n')}
-
-<!-- Twitter Card Meta Tags -->
-<meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="${title || 'Test Page Title'}" />
-<meta name="twitter:description" content="${description || 'Test page description for OG tag generation'}" />
-${firstValidUrlAbs ? `<meta name="twitter:image" content="${firstValidUrlAbs}" />` : ''}`
-})()}
-                  </pre>
+                  <pre className="whitespace-pre-wrap" data-testid="served-tags">{servedTagsHtml}</pre>
                 </div>
                 <div className="mt-3 flex gap-2">
                   <Button
-                    onClick={async () => {
-                      const firstValidImage = images.find((img) => getImageUrl(img, true))
-                      const firstValidUrlAbs = firstValidImage ? getImageUrl(firstValidImage, true) : ''
-                      const metaHtml = `<!-- Basic Meta Tags -->
-<meta property="og:title" content="${title || 'Test Page Title'}" />
-<meta property="og:description" content="${description || 'Test page description for OG tag generation'}" />
-${metaTags.map(tag => `<meta property="${tag.name}" content="${tag.value}" />`).join('\n')}
-
-<!-- Image Meta Tags -->
-${images.map((image, index) => {
-  const imageUrl = getImageUrl(image, true)
-  return imageUrl ? `<meta property="og:image" content="${imageUrl}" />` : ''
-}).filter(Boolean).join('\n')}
-
-<!-- Twitter Card Meta Tags -->
-<meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="${title || 'Test Page Title'}" />
-<meta name="twitter:description" content="${description || 'Test page description for OG tag generation'}" />
-${firstValidUrlAbs ? `<meta name="twitter:image" content="${firstValidUrlAbs}" />` : ''}`
-
-                      await navigator.clipboard.writeText(metaHtml)
-                      toast.success('Meta tags HTML copied to clipboard!')
-                    }}
+                    onClick={() => copyText(servedTagsHtml, 'Meta tags HTML copied to clipboard!')}
                     size="sm"
                     variant="outline"
                   >
@@ -822,11 +742,11 @@ ${firstValidUrlAbs ? `<meta name="twitter:image" content="${firstValidUrlAbs}" /
                             </Badge>
                           )}
                         </div>
-                        {getImageUrl(image) && (
+                        {servedImageUrl(image) && (
                           <div className="space-y-2">
                             <div className="w-full h-24 bg-gray-200 dark:bg-gray-700 rounded flex items-center justify-center overflow-hidden">
                               <img
-                                src={getImageUrl(image) || ''}
+                                src={servedImageUrl(image)}
                                 alt={`Image ${index + 1}`}
                                 className="w-full h-full object-cover"
                                 onError={(e) => {
@@ -842,7 +762,7 @@ ${firstValidUrlAbs ? `<meta name="twitter:image" content="${firstValidUrlAbs}" /
                               </div>
                             </div>
                             <div className="text-xs font-mono text-gray-500 break-all">
-                              {getImageUrl(image, true)}
+                              {servedImageUrl(image)}
                             </div>
                           </div>
                         )}
