@@ -106,7 +106,9 @@ def stub_handler(fixtures: dict, blocked_port: int, hits: list):
             self.send(302, "text/plain", b"moved", {"Location": location})
 
         def do_GET(self):
-            hits.append(self.path)
+            # Count only the proxy's own requests; other local processes may probe the port.
+            if self.headers.get("User-Agent", "").startswith("OG-Simulator/"):
+                hits.append(self.path)
             p = urllib.parse.urlparse(self.path).path
             if p == "/photo.jpg":
                 self.send(200, "image/jpeg", fixtures["photo.jpg"])
