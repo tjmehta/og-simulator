@@ -19,8 +19,9 @@ Two stdlib-only Python journeys live in `journeys/`:
   `<title>` from `<head>` and each AI crawler must keep `<title>` and
   `og:title` there. Googlebot runs JavaScript and is outside Next's default
   list, so it is reported but not asserted.
+- `tags.mjs` (Node, with Chrome and an out-of-repo playwright-core) checks that the tag panel prints exactly the tags each test URL serves, for fixed rows, a form-driven edit and a seeded fuzz pass over random test URLs: `node .claude/skills/verify-og-simulator/journeys/tags.mjs http://127.0.0.1:3460`. `FUZZ_SEED` and `FUZZ_COUNT` (default 6961 and 40) replay or widen the fuzz pass.
 
-Both exit 0 only on `ALL PASS`.
+All exit 0 only on `ALL PASS`.
 
 ## The contract being checked
 
