@@ -19,7 +19,7 @@ Four journeys live in `journeys/`: two stdlib-only Python scripts and two Node s
 - `scenarios.mjs` (Node) checks every failure-mode test case at `/case/<slug>`,
   the redirect hops and the broken image types. For each it makes the raw
   request and asserts status, headers and bytes: path-only `Location` on 301/302
-  hops, open-redirect and slug probes, exact `Content-Length` at most 1 MiB, adversarial size probes (up to 10
+  hops, open-redirect and slug probes, exact `Content-Length` and identity encoding at most 1 MiB, asked for with `Accept-Encoding: gzip, deflate, br`, adversarial size probes (up to 10
   images, a long `og:image:alt`, raw `"` and `<`) that get at most 1 MiB or a
   414 and the same bytes twice, the 10-image cap, no
   compression, `Range` ignored, windows-1252 bytes, escaped inline JSON, 400 for
@@ -51,8 +51,8 @@ All exit 0 only on `ALL PASS`.
 | both | `delay` | clamped to 0-10 s; fractions kept; non-numeric or negative means 0 |
 | `/case/<slug>` | slug or variant value outside `lib/test-cases.ts`, `redirects` not 0-5, status not 301/302, `normal` with 0 hops | 400 |
 | `/case/<slug>` | `redirects` 1-5 | 301/302, `Location` = `/case/<slug>?…&redirects=N-1` (or `/?…` for `normal`), path only |
-| `/case/<slug>` | page body would exceed 1 MiB | 414 `text/plain` with the size, nosniff, `no-store, no-transform` |
-| `/case/<slug>` | otherwise | the case page, `Content-Length`, nosniff, `no-store, no-transform`, at most 1 MiB |
+| `/case/<slug>` | page body would exceed 1 MiB | 414 `text/plain` with the size, `Content-Encoding: identity`, `Content-Length`, nosniff, `no-store, no-transform` |
+| `/case/<slug>` | otherwise | the case page, `Content-Encoding: identity` and `Content-Length` even when the client sends `Accept-Encoding`, nosniff, `no-store, no-transform`, at most 1 MiB |
 | any test URL | more than 10 images | only the first 10 are served |
 | broken-image | `as=404` / `as=html` | 404 `text/plain` / 200 PNG bytes as `text/html` with nosniff and sandbox CSP |
 

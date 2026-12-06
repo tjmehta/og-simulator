@@ -44,7 +44,10 @@ hops, and builds each response's exact status, headers and bytes. The served
 page and the form's "What a correct fetcher gets" card and HTML panel all read
 that one builder. `/case/<slug>` is rewritten in `next.config.ts` to
 `pages/api/case/[slug].ts`: a Pages Router API route, because Next 15.5 drops
-`Content-Length` from App Router route handler responses. Static files in
+`Content-Length` from App Router route handler responses. Case pages and 414s
+also send `Content-Encoding: identity`: Vercel's CDN otherwise compresses
+`text/html` for any client that sends `Accept-Encoding`, despite
+`no-transform`, and drops `Content-Length`. Static files in
 `public/case/` are served before the rewrite; `public/case/relative-image.png`
 and `public/relative-image.png` are the relative og:image markers.
 
