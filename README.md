@@ -53,9 +53,16 @@ and `public/relative-image.png` are the relative og:image markers.
 
 Each redirect's `Location` is a path built from the slug allow-list, never
 from a parameter value. Unknown cases or values answer 400, at most 5 hops,
-and every `/case/` response is at most 1 MiB: the builder measures the encoded body and
-answers 414 with a plain-text reason when a test URL asks for more. Every test
-URL, `/` included, serves at most 10 images (`MAX_IMAGES` in `lib/og-tags.ts`),
-and the form stops adding images there. `app/api/broken-image/route.ts` serves
+and every `/case/` response is at most 1 MiB. Every test URL, `/` included,
+serves at most 10 images and 20 custom meta tags (`MAX_IMAGES` and
+`MAX_META_TAGS` in `lib/og-tags.ts`), and the form stops adding either there.
+Its tags can come to at most 32 KiB of HTML (`MAX_TAGS_BYTES`, measured as the
+tag panel prints them). `/` repeats every tag in `<head>`, in the RSC payload
+and in the panel, and streams, so `proxy.ts` answers `/` with a plain-text 414
+when a test URL asks for more; `/case/` answers the same 414 at its first hop,
+and the builder also measures each case page's encoded body against 1 MiB.
+With these limits no test URL up to 14 KB makes `/` larger than 1 MiB:
+`.claude/skills/verify-og-simulator/journeys/size.mjs` searches for the largest
+page they allow. `app/api/broken-image/route.ts` serves
 the two broken image types. `.claude/skills/verify-og-simulator/journeys/scenarios.mjs`
 checks every case by raw request and with two open-source unfurlers.

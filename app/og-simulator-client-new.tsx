@@ -22,11 +22,24 @@ import {
   isCaseSlug,
   NORMAL_SLUG,
   REDIRECT_STATUSES,
+  tagsTooLargeResponse,
   type CaseRequest,
   type RedirectStatus,
 } from '@/lib/test-cases'
 import { CaseOwnedRow, ExpectedResultCard, TestCaseFields, type TestCaseChoice } from './test-case-panels'
-import { buildServedTags, isServedTagName, MAX_IMAGES, OG_TYPES, parseImageParams, servedTagsToHtml, type BrokenImageType } from '@/lib/og-tags'
+import {
+  buildServedTags,
+  isServedTagName,
+  MAX_IMAGES,
+  MAX_META_TAGS,
+  MAX_TAGS_BYTES,
+  OG_TYPES,
+  parseImageParams,
+  parseMetaTagParams,
+  servedTagsBytes,
+  servedTagsToHtml,
+  type BrokenImageType,
+} from '@/lib/og-tags'
 
 interface ImageConfig {
   id: string
@@ -98,40 +111,14 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
           },
     ),
   )
-  const [metaTags, setMetaTags] = useState<MetaTag[]>(() => {
-    const metaTagNames = searchParams.getAll('meta_tag_name')
-    const metaTagValues = searchParams.getAll('meta_tag_value')
-    const siteName = searchParams.get('site_name')
-
-    const urlMetaTags: MetaTag[] = []
-    for (let i = 0; i < Math.max(metaTagNames.length, metaTagValues.length); i++) {
-      const name = metaTagNames[i] || ''
-      const value = metaTagValues[i] || ''
-      if (name && value) {
-        urlMetaTags.push({
-          id: `meta-${i}`,
-          name,
-          value
-        })
-      }
-    }
-
-    if (siteName && !urlMetaTags.some(tag => tag.name === 'og:site_name')) {
-      urlMetaTags.push({
-        id: 'site-name-compat',
-        name: 'og:site_name',
-        value: siteName
-      })
-    }
-
-    // A hand-written url= parameter serves og:url, like site_name above.
-    const pageUrl = searchParams.get('url')
-    if (pageUrl && !urlMetaTags.some(tag => tag.name === 'og:url')) {
-      urlMetaTags.push({ id: 'url-compat', name: 'og:url', value: pageUrl })
-    }
-
-    return fromTestUrl ? urlMetaTags : [{ id: 'site-name', name: 'og:site_name', value: 'Test Site' }]
-  })
+  // Loaded by the rules the served tags use: the pairs with a name and a
+  // value, then site_name and url as og:site_name and og:url, up to
+  // MAX_META_TAGS rows.
+  const [metaTags, setMetaTags] = useState<MetaTag[]>(() =>
+    fromTestUrl
+      ? parseMetaTagParams(searchParams).map((tag, i) => ({ id: `meta-${i}`, ...tag }))
+      : [{ id: 'site-name', name: 'og:site_name', value: 'Test Site' }],
+  )
 
   // The test URL's query parameters, built from the form.
   const getTestParams = () => {
@@ -149,9 +136,9 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
       }
     })
 
-    // Also add site_name for backward compatibility
-    const siteNameTag = metaTags.find(tag => tag.name === 'og:site_name')
-    if (siteNameTag?.value) params.set('site_name', siteNameTag.value)
+    // og:site_name goes out once, as a pair. A site_name= parameter from an
+    // older test URL still loads as that row (parseMetaTagParams), so it is
+    // not written again: every copy of a value repeats in each redirect hop.
 
     // Image parameters are parallel arrays read by position, so every image
     // writes all six, keeping each image's values at its own index.
@@ -202,9 +189,16 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
       : null
   const testUrl = caseRequest ? `${baseUrl}${casePath(caseRequest)}` : `${baseUrl}?${testParams.toString()}`
   const expected = caseRequest ? expectedResult(caseRequest, baseUrl) : null
+  const servedTags = buildServedTags(testParams, baseUrl)
+  const servedTagsHtml = servedTagsToHtml(servedTags)
+  // Tags over the limit get a 414 on / and on /case/, and the panel prints it.
+  const tagsBytes = servedTagsBytes(servedTags)
+  const tagsTooLarge = tagsBytes > MAX_TAGS_BYTES
   // The HTML panel for a case: each hop's status and Location, then the final
   // page's status line, headers and HTML, exactly as /case/<slug> serves them.
-  const servedResponseText = caseRequest
+  const servedResponseText = tagsTooLarge
+    ? caseResponseToText(tagsTooLargeResponse(tagsBytes))
+    : caseRequest
     ? [
         ...Array.from({ length: redirects }, (_, i) =>
           caseResponseToText(buildCaseResponse({ ...caseRequest, redirects: redirects - i }, baseUrl)),
@@ -217,8 +211,6 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
   // Form sections the chosen case serves in its own way.
   const caseOwnsImages = testCase === 'relative-image' || testCase === 'missing-tags'
   const caseOwnsMetaTags = testCase === 'missing-tags'
-  const servedTags = buildServedTags(testParams, baseUrl)
-  const servedTagsHtml = servedTagsToHtml(servedTags)
   const servedContent = (key: string) =>
     servedTags.find((tag) => tag.kind === 'meta' && tag.key === key)?.content
   const servedImageUrls = servedTags.flatMap((tag) =>
@@ -296,7 +288,9 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
   }
 
   // Meta tag management functions
+  const atMetaTagLimit = metaTags.length >= MAX_META_TAGS
   const addMetaTag = () => {
+    if (atMetaTagLimit) return
     const newTag: MetaTag = {
       id: `meta-${Date.now()}`,
       name: '',
@@ -576,11 +570,24 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
                 <CaseOwnedRow name="Meta tags" note="not served by the test case" />
               ) : (
               <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <Label className="text-base font-medium">Meta Tags ({metaTags.length})</Label>
-                  <Button onClick={addMetaTag} size="sm" variant="outline">
-                    ➕ Add Meta Tag
-                  </Button>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-base font-medium">Meta Tags ({metaTags.length})</Label>
+                    <Button
+                      onClick={addMetaTag}
+                      size="sm"
+                      variant="outline"
+                      disabled={atMetaTagLimit}
+                      aria-describedby={atMetaTagLimit ? 'meta-tag-limit-note' : undefined}
+                    >
+                      ➕ Add Meta Tag
+                    </Button>
+                  </div>
+                  {atMetaTagLimit && (
+                    <p id="meta-tag-limit-note" className="text-xs text-gray-500 dark:text-gray-400 text-pretty">
+                      A test URL serves up to {MAX_META_TAGS} meta tags.
+                    </p>
+                  )}
                 </div>
 
                 {metaTags.map((tag) => (
@@ -753,6 +760,13 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
                   <div className="bg-white dark:bg-gray-900 p-3 rounded border text-sm font-mono break-all text-gray-600 dark:text-gray-400 max-h-32 overflow-y-auto">
                     {testUrl}
                   </div>
+                  {tagsTooLarge && (
+                    <p role="status" className="text-sm text-red-700 dark:text-red-400 text-pretty" data-testid="tags-too-large">
+                      These tags come to {tagsBytes.toLocaleString('en-US')} bytes of HTML. A test URL serves at most{' '}
+                      {MAX_TAGS_BYTES.toLocaleString('en-US')} bytes (32 KiB) of tags, so this one gets a 414. Use shorter
+                      values, fewer images or fewer meta tags.
+                    </p>
+                  )}
                   <div className="text-xs text-gray-500 dark:text-gray-400">
                     💡 Third-party applications can crawl this URL to extract the dynamic OG tags generated from your parameters
                   </div>
@@ -763,7 +777,7 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
             {/* Social Media Preview, or for a test case what a correct fetcher gets */}
             {expected ? (
               <ExpectedResultCard card={expected.card} rows={expected.rows} testUrl={testUrl} />
-            ) : (
+            ) : tagsTooLarge ? null : (
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
@@ -822,7 +836,9 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
                   {servedResponseText ? 'Served Response' : 'HTML OG Tags Preview'}
                 </CardTitle>
                 <CardDescription>
-                  {servedResponseText
+                  {tagsTooLarge
+                    ? 'The 414 the test URL gets instead of its page'
+                    : servedResponseText
                     ? 'The status, headers and HTML the test URL serves, hop by hop'
                     : 'The tags the test URL serves for these values, as they appear in its <head>'}
                 </CardDescription>

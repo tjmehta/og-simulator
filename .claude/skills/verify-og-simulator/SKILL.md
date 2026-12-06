@@ -1,11 +1,11 @@
 ---
 name: verify-og-simulator
-description: Build OG Simulator, run it with `next start` on an owned port, and prove the image endpoints' security and delay contract, the crawler-UA matrix (title/meta in <head>, FAQ, JSON-LD, llms.txt) and the failure-mode test cases at /case/<slug>. Use after any change to app/api/**, pages/api/**, lib/test-cases.ts, next.config.ts, package.json or a Next/React/sharp upgrade, and against a Vercel preview before merge.
+description: Build OG Simulator, run it with `next start` on an owned port, and prove the image endpoints' security and delay contract, the crawler-UA matrix (title/meta in <head>, FAQ, JSON-LD, llms.txt) and the failure-mode test cases at /case/<slug>, and that / stays under 1 MiB for any test URL. Use after any change to app/api/**, pages/api/**, app/page.tsx, the form, lib/og-tags.ts, lib/test-cases.ts, proxy.ts, next.config.ts, package.json or a Next/React/sharp upgrade, and against a Vercel preview before merge.
 ---
 
 # Verify OG Simulator
 
-Four journeys live in `journeys/`: two stdlib-only Python scripts and two Node scripts.
+Five journeys live in `journeys/`: two stdlib-only Python scripts and three Node scripts.
 
 - `endpoints.py` checks `/api/image-proxy` and `/api/generate-image`: schemes,
   reserved addresses (also after each redirect hop), raster-only content, the
@@ -26,7 +26,7 @@ Four journeys live in `journeys/`: two stdlib-only Python scripts and two Node s
   request and asserts status, headers and bytes: path-only `Location` on 301/302
   hops, open-redirect and slug probes, exact `Content-Length` and identity encoding at most 1 MiB, asked for with `Accept-Encoding: gzip, deflate, br`, adversarial size probes (up to 10
   images, a long `og:image:alt`, raw `"` and `<`) that get at most 1 MiB or a
-  414 and the same bytes twice, the 10-image cap, no
+  414 and the same bytes twice, the tag-limit 414 at the first hop, the 10-image cap, no
   compression, `Range` ignored, windows-1252 bytes, escaped inline JSON, 400 for
   anything outside the allow-list. It then runs two open-source unfurlers,
   open-graph-scraper@6.13.0 and unfurl.js@6.4.0, against the case and against a
@@ -37,6 +37,20 @@ Four journeys live in `journeys/`: two stdlib-only Python scripts and two Node s
   in that process only. Run: `node .claude/skills/verify-og-simulator/journeys/scenarios.mjs http://127.0.0.1:3460`.
   Against a protected preview, set `VERCEL_PROTECTION_BYPASS`; the script sends
   it only to the base URL and never prints it.
+
+- `size.mjs` (Node, no dependencies) checks that `GET /` is at most 1 MiB or a
+  414 for any test URL up to 14 KB (TJS-7130). For each field that repeats or
+  echoes (title, description, og:title, og:description, twitter:title,
+  site_name, a custom tag name, og:image:alt on 10 images, 10 external image
+  URLs, 10 generated widths) and each worst-escaping character (raw `"`, `<`,
+  `\`, `%FF`, U+2028) it binary-searches the longest value that still gets 200,
+  checks one more character gets the same 414 twice, fills the rest of the URL
+  with 20 echoed but unserved rows, and measures that URL byte for byte in 9
+  views (`/`, `/?delay`, every case editor with 5 redirects) as Chrome, Chrome
+  with `Accept-Encoding`, Slackbot and an RSC request. It prints the largest
+  response; at TJS-7130 that was 885,124 bytes (84% of 1 MiB). It also checks
+  the 20-row limit. Run: `node .claude/skills/verify-og-simulator/journeys/size.mjs http://127.0.0.1:3460`
+  (about 3 minutes). Against a protected preview set `VERCEL_PROTECTION_BYPASS`.
 
 All exit 0 only on `ALL PASS`.
 
@@ -56,9 +70,13 @@ All exit 0 only on `ALL PASS`.
 | both | `delay` | clamped to 0-10 s; fractions kept; non-numeric or negative means 0 |
 | `/case/<slug>` | slug or variant value outside `lib/test-cases.ts`, `redirects` not 0-5, status not 301/302, `normal` with 0 hops | 400 |
 | `/case/<slug>` | `redirects` 1-5 | 301/302, `Location` = `/case/<slug>?…&redirects=N-1` (or `/?…` for `normal`), path only |
-| `/case/<slug>` | page body would exceed 1 MiB | 414 `text/plain` with the size, `Content-Encoding: identity`, `Content-Length`, nosniff, `no-store, no-transform` |
+| `/case/<slug>` | tags over 32 KiB of HTML (`MAX_TAGS_BYTES`) | 414 at the first hop, `text/plain` with the size, `Content-Encoding: identity`, `Content-Length`, nosniff, `no-store, no-transform` |
+| `/case/<slug>` | page body would exceed 1 MiB | the same 414 with the page size (unreachable within the tag limit; kept as a second guard) |
 | `/case/<slug>` | otherwise | the case page, `Content-Encoding: identity` and `Content-Length` even when the client sends `Accept-Encoding`, nosniff, `no-store, no-transform`, at most 1 MiB |
 | any test URL | more than 10 images | only the first 10 are served |
+| any test URL | more than 20 meta tag rows (pairs, then `site_name`/`url`) | only the first 20 are served, and the form loads the same 20 |
+| `/` | tags over 32 KiB of HTML | 414 `text/plain` from `proxy.ts`, nosniff, `no-store, no-transform` (Next sends it chunked, without `Content-Length`) |
+| `/` | any test URL up to 14 KB | at most 1 MiB, with or without `Accept-Encoding` |
 | broken-image | `as=404` / `as=html` | 404 `text/plain` / 200 PNG bytes as `text/html` with nosniff and sandbox CSP |
 
 Every refusal is a short `text/plain` body with nosniff.
@@ -82,6 +100,9 @@ until curl -sf -o /dev/null http://127.0.0.1:3460/llms.txt; do sleep 1; done
 python3 -I .claude/skills/verify-og-simulator/journeys/endpoints.py \
   --base http://127.0.0.1:3460 --stub-port 3461
 python3 -I .claude/skills/verify-og-simulator/journeys/crawlers.py http://127.0.0.1:3460
+node .claude/skills/verify-og-simulator/journeys/scenarios.mjs http://127.0.0.1:3460
+node .claude/skills/verify-og-simulator/journeys/tags.mjs http://127.0.0.1:3460
+node .claude/skills/verify-og-simulator/journeys/size.mjs http://127.0.0.1:3460
 ```
 
 `OG_SIMULATOR_TEST_PROXY_ALLOW_ORIGIN` is a test-only exact-origin allowance.

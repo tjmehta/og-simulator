@@ -94,6 +94,17 @@ export type BrokenImageType = (typeof BROKEN_IMAGE_TYPES)[number]
 // tags. Images after the tenth are ignored, and the form stops adding them.
 export const MAX_IMAGES = 10
 
+// The most meta tag rows a test URL serves. Each row is a form row on /, so
+// without a cap a 14 KB URL of short tags renders megabytes of form. Rows
+// after the twentieth are ignored, and the form stops adding them.
+export const MAX_META_TAGS = 20
+
+// The most bytes of tags a test URL serves: the UTF-8 length of the tag
+// panel's HTML (servedTagsToHtml). / repeats each tag in <head>, in the RSC
+// payload and in the panel, so this bounds the whole page. A test URL over it
+// gets a 414 instead (proxy.ts for /, lib/test-cases.ts for /case/).
+export const MAX_TAGS_BYTES = 32 * 1024
+
 export type ImageParam =
   | { kind: 'external'; url: string; delay: number }
   | { kind: 'broken'; type: BrokenImageType; delay: number }
@@ -128,6 +139,30 @@ export function parseImageParams(params: URLSearchParams): ImageParam[] {
     // Anything else, such as an image URL with no image_type, serves no image.
   }
   return result
+}
+
+export type MetaTagParam = { name: string; value: string }
+
+/**
+ * The meta tag rows a test URL asks for, in order, up to MAX_META_TAGS: each
+ * meta_tag_name/meta_tag_value pair with both set, then site_name and url as
+ * og:site_name and og:url when no row sets those and there is room. The form
+ * loads a test URL through this too, so it shows exactly the rows it serves.
+ */
+export function parseMetaTagParams(params: URLSearchParams): MetaTagParam[] {
+  const names = params.getAll('meta_tag_name')
+  const values = params.getAll('meta_tag_value')
+  const rows: MetaTagParam[] = []
+  for (let i = 0; i < Math.max(names.length, values.length) && rows.length < MAX_META_TAGS; i++) {
+    const name = names[i] || ''
+    const value = values[i] || ''
+    if (name && value) rows.push({ name, value })
+  }
+  for (const [param, name] of [['site_name', 'og:site_name'], ['url', 'og:url']] as const) {
+    const value = params.get(param)
+    if (value && rows.length < MAX_META_TAGS && !rows.some((row) => row.name === name)) rows.push({ name, value })
+  }
+  return rows
 }
 
 function buildImages(params: URLSearchParams, baseUrl: string, alt: string | undefined): ImageTag[] {
@@ -168,16 +203,10 @@ function buildImages(params: URLSearchParams, baseUrl: string, alt: string | und
  * the same list, on the server and in the browser.
  */
 export function buildServedTags(params: URLSearchParams, baseUrl: string): ServedTag[] {
-  const names = params.getAll('meta_tag_name')
-  const values = params.getAll('meta_tag_value')
   const custom = new Map<string, string>()
-  for (let i = 0; i < Math.max(names.length, values.length); i++) {
-    const name = names[i] || ''
-    const value = values[i] || ''
-    if (name && value) {
-      custom.delete(name) // a repeated name keeps its last value, in its last position
-      custom.set(name, value)
-    }
+  for (const { name, value } of parseMetaTagParams(params)) {
+    custom.delete(name) // a repeated name keeps its last value, in its last position
+    custom.set(name, value)
   }
 
   const title = params.get('title') || DEFAULT_TITLE
@@ -186,9 +215,9 @@ export function buildServedTags(params: URLSearchParams, baseUrl: string): Serve
   const ogDescription = custom.get('og:description') || description
   // Next resolves an og:url that starts with ./ against the page path; the
   // simulator does not serve those.
-  const requestedUrl = custom.get('og:url') || params.get('url') || ''
+  const requestedUrl = custom.get('og:url') || ''
   const ogUrl = requestedUrl.startsWith('./') ? '' : requestedUrl
-  const siteName = custom.get('og:site_name') || params.get('site_name') || DEFAULT_SITE_NAME
+  const siteName = custom.get('og:site_name') || DEFAULT_SITE_NAME
   const requestedType = custom.get('og:type')
   const ogType = requestedType && (OG_TYPES as readonly string[]).includes(requestedType) ? requestedType : 'website'
   const images = buildImages(params, baseUrl, custom.get('og:image:alt'))
@@ -285,4 +314,9 @@ export function servedTagsToHtml(tags: ServedTag[]): string {
         : `<meta ${tag.attr}="${escapeHtml(tag.key)}" content="${escapeHtml(tag.content)}" />`,
     )
     .join('\n')
+}
+
+/** The UTF-8 length of the tags' HTML, the size MAX_TAGS_BYTES limits. */
+export function servedTagsBytes(tags: ServedTag[]): number {
+  return new TextEncoder().encode(servedTagsToHtml(tags)).length
 }
