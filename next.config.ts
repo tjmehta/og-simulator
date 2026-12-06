@@ -11,6 +11,11 @@ const AI_CRAWLERS =
 
 const nextConfig: NextConfig = {
   htmlLimitedBots: new RegExp(`${NEXT_DEFAULT_HTML_LIMITED_BOTS}|${AI_CRAWLERS}`, "i"),
+  // Failure-mode test cases (lib/test-cases.ts). A rewrite keeps the public
+  // URL at /case/<slug>; files in public/case/ are served before it.
+  async rewrites() {
+    return [{ source: "/case/:slug", destination: "/api/case/:slug" }];
+  },
 };
 
 export default nextConfig;

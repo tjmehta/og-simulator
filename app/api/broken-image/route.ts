@@ -43,6 +43,6 @@ export async function GET(request: NextRequest) {
   const body = await fixedPng()
   return new NextResponse(new Uint8Array(body), {
     status: 200,
-    headers: { ...HEADERS, 'Content-Type': 'text/html', 'Content-Length': String(body.length) },
+    headers: { ...HEADERS, 'Content-Type': 'text/html' },
   })
 }

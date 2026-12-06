@@ -47,7 +47,8 @@ interface MetaTag {
 // baseUrl comes from the server, so the test URL and image URLs render the
 // same text on the server and in the browser.
 export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
-  const searchParams = useSearchParams()
+  // Never null in the App Router; the type allows it once pages/ exists.
+  const searchParams = useSearchParams() ?? new URLSearchParams()
   // A test URL fills the form with exactly its own values, so the tag panel
   // shows what that URL serves. Only a bare visit starts from sample values.
   const fromTestUrl = searchParams.toString() !== ''
