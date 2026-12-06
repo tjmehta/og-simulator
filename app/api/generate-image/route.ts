@@ -1,39 +1,56 @@
 import { NextRequest, NextResponse } from 'next/server'
 import sharp from 'sharp'
+import { parseDelaySeconds, wait } from '../_lib/delay'
+
+// Custom sizes match the form's 100-2000 inputs and include 1920x1080.
+const MIN_SIDE = 100
+const MAX_SIDE = 2000
+
+const PRESETS = new Map<string, [number, number]>([
+  ['small', [600, 315]],
+  ['medium', [1200, 630]],
+  ['large', [1920, 1080]],
+])
+
+function parseSide(value: string | null, fallback: number): number | null {
+  if (!value) return fallback
+  if (!/^\d{1,4}$/.test(value)) return null
+  const side = Number(value)
+  return side >= MIN_SIDE && side <= MAX_SIDE ? side : null
+}
+
+function badRequest(message: string) {
+  return new NextResponse(message, {
+    status: 400,
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-cache, no-store, must-revalidate',
+    },
+  })
+}
 
 export async function GET(request: NextRequest) {
-  const { searchParams } = new URL(request.url)
-  const width = parseInt(searchParams.get('width') || '1200')
-  const height = parseInt(searchParams.get('height') || '630')
-  const delay = parseFloat(searchParams.get('delay') || '0')
-  const size = searchParams.get('size') // 'small', 'medium', 'large'
+  const { searchParams } = request.nextUrl
+  const delay = parseDelaySeconds(searchParams.get('delay'))
+  const preset = PRESETS.get(searchParams.get('size') ?? '')
 
-  // Handle preset sizes
-  let finalWidth = width
-  let finalHeight = height
-
-  if (size) {
-    switch (size) {
-      case 'small':
-        finalWidth = 600
-        finalHeight = 315
-        break
-      case 'medium':
-        finalWidth = 1200
-        finalHeight = 630
-        break
-      case 'large':
-        finalWidth = 1920
-        finalHeight = 1080
-        break
+  let finalWidth: number
+  let finalHeight: number
+  if (preset) {
+    ;[finalWidth, finalHeight] = preset
+  } else {
+    const width = parseSide(searchParams.get('width'), 1200)
+    const height = parseSide(searchParams.get('height'), 630)
+    if (width === null || height === null) {
+      return badRequest(`width and height must be whole numbers from ${MIN_SIDE} to ${MAX_SIDE}`)
     }
+    finalWidth = width
+    finalHeight = height
   }
 
   try {
-    // Add delay if specified
-    if (delay > 0) {
-      await new Promise(resolve => setTimeout(resolve, delay * 1000))
-    }
+    if (delay > 0) await wait(delay)
 
     // Create gradient effect using multiple colored rectangles
     // This completely avoids SVG and fontconfig dependencies

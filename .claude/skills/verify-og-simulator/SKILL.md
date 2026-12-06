@@ -1,0 +1,108 @@
+---
+name: verify-og-simulator
+description: Build OG Simulator, run it with `next start` on an owned port, and prove the image endpoints' security and delay contract plus the crawler-UA matrix (title/meta in <head>, FAQ, JSON-LD, llms.txt). Use after any change to app/api/**, next.config.ts, package.json or a Next/React/sharp upgrade, and against a Vercel preview before merge.
+---
+
+# Verify OG Simulator
+
+Two stdlib-only Python journeys live in `journeys/`:
+
+- `endpoints.py` checks `/api/image-proxy` and `/api/generate-image`: schemes,
+  reserved addresses (also after each redirect hop), raster-only content, the
+  8 MiB cap, the 10 s fetch timeout, nosniff, generator bounds (100-2000 px),
+  and the 0-10 s delay clamp with half seconds honored. It starts two loopback
+  stub servers for the HTML, SVG, oversize, slow and redirect cases.
+- `crawlers.py` is the TJS-5714 crawler matrix: 8 user agents against `/`, a
+  test URL and `/llms.txt`, plus robots and sitemap.
+
+Both exit 0 only on `ALL PASS`.
+
+## The contract being checked
+
+| Route | Input | Result |
+| --- | --- | --- |
+| image-proxy | missing/invalid URL, scheme other than http/https (also on a redirect hop) | 400 |
+| image-proxy | loopback, private, CGNAT, link-local, multicast, reserved or non-global IPv6, as a literal or after DNS, on any hop | 403 |
+| image-proxy | upstream content type not jpeg/png/gif/webp/avif (SVG, HTML, none) | 415 |
+| image-proxy | body over 8 MiB (declared or streamed) | 413 |
+| image-proxy | upstream non-2xx, unreachable, more than 5 redirects, or 10 s fetch deadline passed | 404 |
+| image-proxy | raster image | 200, our own `Content-Type`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox` |
+| generate-image | `size` small/medium/large | 600x315, 1200x630, 1920x1080 PNG |
+| generate-image | `width`/`height` whole numbers 100-2000 (default 1200x630) | PNG of that size |
+| generate-image | anything else for width/height | 400 |
+| both | `delay` | clamped to 0-10 s; fractions kept; non-numeric or negative means 0 |
+
+Every refusal is a short `text/plain` body with nosniff.
+
+The 10 s fetch deadline is separate from the delay, so the worst case is
+about 20 s per proxied image.
+
+## Run locally
+
+Use ports nobody else uses. Check with `ss -ltn` first. These steps use 3460
+for the app, 3461 for the allowed stub and 3462 for the blocked stub.
+
+```bash
+npm ci
+npm run build
+OG_SIMULATOR_TEST_PROXY_ALLOW_ORIGIN=http://127.0.0.1:3461 \
+  npx next start -p 3460 -H 127.0.0.1 > /tmp/og-sim-server.log 2>&1 &
+echo $! > /tmp/og-sim-server.pid
+until curl -sf -o /dev/null http://127.0.0.1:3460/llms.txt; do sleep 1; done
+
+python3 -I .claude/skills/verify-og-simulator/journeys/endpoints.py \
+  --base http://127.0.0.1:3460 --stub-port 3461
+python3 -I .claude/skills/verify-og-simulator/journeys/crawlers.py http://127.0.0.1:3460
+```
+
+`OG_SIMULATOR_TEST_PROXY_ALLOW_ORIGIN` is a test-only exact-origin allowance.
+It lets the proxy reach the loopback stub so the content checks can run. The
+proxy ignores it whenever `VERCEL` is set, so it is dead on every Vercel
+deployment. Never set it anywhere else.
+
+Then prove the stub itself is refused without the allowance. Restart the
+server without the variable and run:
+
+```bash
+python3 -I .claude/skills/verify-og-simulator/journeys/endpoints.py \
+  --base http://127.0.0.1:3460 --stub-port 3461 --no-allowance
+```
+
+Stop the server with `kill "$(cat /tmp/og-sim-server.pid)"` when done.
+
+The endpoints run takes about a minute: the timeout and 10 s clamp checks wait
+for real. Pass `--skip-slow-generate` to drop one of them while iterating.
+
+## Run against a Vercel preview
+
+Pushing the branch makes a preview. Previews sit behind Vercel SSO.
+`vercel curl --deployment <url> /path` reaches them with the signed-in CLI.
+For the Python journeys, send a protection-bypass header: pass
+`--header 'x-vercel-protection-bypass: <secret>'` to `endpoints.py`, or set
+`OG_VERIFY_HEADER` for `crawlers.py`. The secret belongs to the project's
+deployment protection settings. Do not paste it into an issue.
+
+```bash
+python3 -I .claude/skills/verify-og-simulator/journeys/endpoints.py \
+  --base https://<preview-host> --deployed \
+  --public-image https://<a public 1200x630 JPEG> \
+  --header 'x-vercel-protection-bypass: <secret>'
+OG_VERIFY_HEADER='x-vercel-protection-bypass: <secret>' \
+  python3 -I .claude/skills/verify-og-simulator/journeys/crawlers.py https://<preview-host>
+```
+
+`--deployed` skips the stub cases, which need a local server. The
+`--public-image` check is the only one that proves real DNS and TLS work.
+
+Also open the preview in a browser, press **Generate Sample**, and confirm
+the preview card loads its image.
+
+Production: after merge, at most one read-only check. Do not run these
+journeys against og-simulator.vercel.app.
+
+## After a Next upgrade
+
+`next.config.ts` copies Next's default `htmlLimitedBots` list. Compare it
+with `node_modules/next/dist/shared/lib/router/utils/html-bots.js` and update
+both the list and the version named in the comment. Then rerun `crawlers.py`:
+`titleInHead=True` for each AI crawler proves the list still works.

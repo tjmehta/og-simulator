@@ -1,48 +1,43 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { parseDelaySeconds, wait } from '../_lib/delay'
+import { fetchImage, parseImageUrl } from './fetch-image'
+
+const NO_CACHE = {
+  'Cache-Control': 'no-cache, no-store, must-revalidate',
+  Pragma: 'no-cache',
+  Expires: '0',
+}
+
+function refusal(status: number, message: string) {
+  return new NextResponse(message, {
+    status,
+    headers: {
+      ...NO_CACHE,
+      'Content-Type': 'text/plain; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  })
+}
 
 export async function GET(request: NextRequest) {
-  const { searchParams } = new URL(request.url)
-  const imageUrl = searchParams.get('url')
-  const delay = parseFloat(searchParams.get('delay') || '0')
+  const { searchParams } = request.nextUrl
+  const url = parseImageUrl(searchParams.get('url'))
+  if (!(url instanceof URL)) return refusal(url.status, url.message)
 
-  if (!imageUrl) {
-    return new NextResponse('Missing image URL', { status: 400 })
-  }
+  const delay = parseDelaySeconds(searchParams.get('delay'))
+  if (delay > 0) await wait(delay)
 
-  try {
-    // Add delay if specified
-    if (delay > 0) {
-      await new Promise(resolve => setTimeout(resolve, delay * 1000))
-    }
+  const result = await fetchImage(url)
+  if (!result.ok) return refusal(result.status, result.message)
 
-    // Fetch the original image
-    const response = await fetch(imageUrl, {
-      headers: {
-        'User-Agent': 'OG-Simulator/1.0',
-      },
-    })
-
-    if (!response.ok) {
-      return new NextResponse('Failed to fetch image', { status: response.status })
-    }
-
-    // Get the image data and content type
-    const imageBuffer = await response.arrayBuffer()
-    const contentType = response.headers.get('content-type') || 'image/jpeg'
-
-    // Return the image with appropriate headers
-    return new NextResponse(imageBuffer, {
-      status: 200,
-      headers: {
-        'Content-Type': contentType,
-        'Cache-Control': 'no-cache, no-store, must-revalidate',
-        'Pragma': 'no-cache',
-        'Expires': '0',
-        'Access-Control-Allow-Origin': '*',
-      },
-    })
-  } catch (error) {
-    console.error('Image proxy error:', error)
-    return new NextResponse('Error fetching image', { status: 500 })
-  }
+  return new NextResponse(new Uint8Array(result.body), {
+    status: 200,
+    headers: {
+      ...NO_CACHE,
+      'Content-Type': result.contentType,
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'Access-Control-Allow-Origin': '*',
+    },
+  })
 }
