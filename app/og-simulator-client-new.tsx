@@ -695,7 +695,9 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
                       setDelay([0])
                       setImages([])
                       setTestCase('normal')
+                      setVariant({})
                       setRedirects(0)
+                      setRedirectStatus(DEFAULT_REDIRECT_STATUS)
                       toast.info('Form cleared')
                     }}
                     variant="outline"
@@ -802,7 +804,7 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <span>🏷️</span>
-                  HTML OG Tags Preview
+                  {servedResponseText ? 'Served Response' : 'HTML OG Tags Preview'}
                 </CardTitle>
                 <CardDescription>
                   {servedResponseText
@@ -820,7 +822,7 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
                 </div>
                 <div className="mt-3 flex gap-2">
                   <Button
-                    onClick={() => copyText(servedResponseText ?? servedTagsHtml, 'Meta tags HTML copied to clipboard!')}
+                    onClick={() => copyText(servedResponseText ?? servedTagsHtml, servedResponseText ? 'Served response copied to clipboard!' : 'Meta tags HTML copied to clipboard!')}
                     size="sm"
                     variant="outline"
                   >

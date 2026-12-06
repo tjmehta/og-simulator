@@ -106,7 +106,7 @@ export function TestCaseFields(props: FieldsProps) {
                   data-testid={`redirects-${hops}`}
                 />
                 <span
-                  className={`flex min-h-9 min-w-9 cursor-pointer items-center justify-center font-mono text-sm tabular-nums hover:bg-gray-100 dark:hover:bg-gray-800 peer-checked:bg-gray-900 peer-checked:text-white dark:peer-checked:bg-white dark:peer-checked:text-gray-900 peer-focus-visible:relative peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${hops === 0 ? 'rounded-l-md' : 'border-l'} ${hops === MAX_REDIRECTS ? 'rounded-r-md' : ''}`}
+                  className={`flex min-h-9 min-w-9 cursor-pointer items-center justify-center font-mono text-sm tabular-nums peer-not-checked:hover:bg-gray-100 dark:peer-not-checked:hover:bg-gray-800 peer-checked:bg-gray-900 peer-checked:text-white dark:peer-checked:bg-white dark:peer-checked:text-gray-900 peer-focus-visible:relative peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${hops === 0 ? 'rounded-l-md' : 'border-l'} ${hops === MAX_REDIRECTS ? 'rounded-r-md' : ''}`}
                 >
                   {hops}
                 </span>
@@ -189,7 +189,7 @@ export function ExpectedResultCard({ card, rows, testUrl }: { card: ExpectedCard
                 <div className="font-mono text-gray-900 dark:text-gray-100 [overflow-wrap:anywhere]">
                   <Breakable text={row.value} />
                 </div>
-                <div className="text-xs text-gray-600 dark:text-gray-400 text-pretty [overflow-wrap:anywhere]">{row.note}</div>
+                {row.note && <div className="text-xs text-gray-600 dark:text-gray-400 text-pretty [overflow-wrap:anywhere]">{row.note}</div>}
               </dd>
             </div>
           ))}

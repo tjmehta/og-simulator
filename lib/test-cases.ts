@@ -1,5 +1,5 @@
 // Failure-mode test cases: pages at /case/<slug> that serve the form's tags in
-// one deliberately awkward way each. app/case/[slug]/route.ts serves the
+// one deliberately awkward way each. pages/api/case/[slug].ts serves the
 // response this module builds, and the form's HTML panel and "What a correct
 // fetcher gets" rows print the same response, so the two cannot differ.
 //
@@ -438,7 +438,7 @@ export function expectedResult(request: CaseRequest, baseUrl: string): { card: E
     rows.push({
       label: `Hop ${request.redirects - left + 1}`,
       value: `${request.redirectStatus} → ${shortPath(casePath(request, left - 1))}`,
-      note: 'Follow it. Each hop stays on this site, and the last one serves the page.',
+      note: left === request.redirects ? 'Follow every hop. Each stays on this site, and the last one serves the page.' : '',
     })
   }
   const final: CaseRequest = { ...request, redirects: 0 }
@@ -457,7 +457,7 @@ export function expectedResult(request: CaseRequest, baseUrl: string): { card: E
 
   const response = buildCaseResponse(final, baseUrl)
   const contentType = response.headers.find(([name]) => name === 'Content-Type')?.[1] ?? ''
-  rows.push({ label: 'Page', value: `${response.status} ${contentType}`, note: CASES[request.slug].summary })
+  rows.push({ label: 'Page', value: `${response.status} ${contentType}`, note: '' })
 
   switch (request.slug) {
     case 'relative-image': {
