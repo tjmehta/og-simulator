@@ -44,6 +44,7 @@ const SITE_TAGS = new Set(['charset', 'viewport', 'next-size-adjust', 'google-si
 // same properties for form edits and for random test URLs.
 const PICSUM = 'https%3A%2F%2Fpicsum.photos%2F800%2F400'
 const SMALL = ['property og:image:width = 600', 'property og:image:height = 315']
+const pairs = (count) => Array.from({ length: count }, (_, i) => `&meta_tag_name=m${i}&meta_tag_value=v`).join('')
 const SETS = [
   ['generated-small', 'title=Small+card&description=Generated+600x315&image=&image_type=generate&image_delay=0&image_size=small&image_width=&image_height=&meta_tag_name=og%3Asite_name&meta_tag_value=Test+Site&site_name=Test+Site', true],
   ['generated-medium-delay', 'title=Medium&description=Generated+1200x630+after+1.5s&delay=0.5&image=&image_type=generate&image_delay=1.5&image_size=medium&image_width=&image_height=', true],
@@ -83,6 +84,13 @@ const SETS = [
   ['param-__proto__', 'title=P&__proto__=1&toString=1', true],
   // Next cannot render a tag named __proto__, so neither side shows it.
   ['proto-name', 'title=P&meta_tag_name=__proto__&meta_tag_value=v&meta_tag_name=constructor&meta_tag_value=c', true, ['name constructor = c']],
+  // At most 20 meta tag rows (TJS-7130): pairs first, then site_name and url
+  // when there is room. The form loads the same rows, so the panel and the
+  // rewritten address match.
+  ['meta-tag-limit', `title=Rows${pairs(21)}&site_name=S&url=https%3A%2F%2Fexample.com%2Fu`, true, ['name m19 = v', 'property og:site_name = OG Simulator']],
+  ['meta-tag-limit-room', `title=Rows${pairs(18)}&site_name=S&url=https%3A%2F%2Fexample.com%2Fu`, true, ['name m17 = v', 'property og:site_name = S', 'property og:url = https://example.com/u']],
+  // The limit counts rows before a repeated name merges: the 20th row sets d, the 21st does not.
+  ['meta-tag-limit-duplicate', `title=Rows&meta_tag_name=d&meta_tag_value=1${pairs(18)}&meta_tag_name=d&meta_tag_value=2&meta_tag_name=d&meta_tag_value=3`, true, ['name d = 2']],
 ]
 
 const ENTITIES = { amp: '&', quot: '"', lt: '<', gt: '>', apos: "'" }
@@ -231,6 +239,25 @@ for (const [name, query, checkConsole, required] of SETS) {
   const lines = diff(expected, tagLines(panelText))
   if (lines.length) problems.push(`  panel differs from the Test URL's served <head> on ${lines.length} line(s):`, ...lines)
   report('form-external-then-small', { problems, tags: expected.length, errors: 0 }, false)
+}
+
+// Over the tag limit (TJS-7130): a title long enough that the tags pass 32 KiB.
+// The panel prints the 414, the form says the limit, and the Test URL gets
+// that 414.
+{
+  const problems = []
+  const { page } = await openPage(`${base}/?title=F`)
+  await page.locator('#title').fill('x'.repeat(11_000))
+  const note = await page.getByTestId('tags-too-large').innerText().catch(() => '')
+  const response = await page.getByTestId('served-response').innerText().catch(() => '')
+  const testUrl = (await page.locator('xpath=//label[normalize-space()="Test URL:"]/../following-sibling::div[1]').innerText()).trim()
+  await page.close()
+  const served = await fetch(`${base}/?${testUrl.split('?')[1] ?? ''}`, { headers: { 'user-agent': SLACKBOT, ...(BYPASS && { 'x-vercel-protection-bypass': BYPASS }) } })
+  const text = await served.text()
+  if (!/32,768 bytes \(32 KiB\)/.test(note)) problems.push(`  limit note: ${JSON.stringify(note.slice(0, 120))}`)
+  if (!response.startsWith('HTTP/1.1 414 URI Too Long')) problems.push(`  panel: ${JSON.stringify(response.slice(0, 120))}`)
+  if (served.status !== 414 || !response.trimEnd().endsWith(text.trimEnd())) problems.push(`  Test URL: ${served.status} ${JSON.stringify(text.slice(0, 120))}`)
+  report('form-over-tag-limit', { problems, tags: 0, errors: 0 }, false)
 }
 
 // Fuzz: random test URLs over every parameter the simulator reads, with image

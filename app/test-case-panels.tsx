@@ -17,9 +17,14 @@ import {
 
 export type TestCaseChoice = CaseSlug | 'normal'
 
-/** Monospace text that wraps after punctuation; a token too long for its column also needs overflow-wrap:anywhere on the parent. */
+/**
+ * Monospace text that wraps after / ? & =, the characters that separate a
+ * URL's path and parameters; a token too long for its column also needs
+ * overflow-wrap:anywhere on the parent. Characters inside a value (such as
+ * %22 or -) get no break, so a long value adds no markup per character.
+ */
 export function Breakable({ text }: { text: string }) {
-  const parts = text.split(/(?<=[/?&=.,:;_+%-])/)
+  const parts = text.split(/(?<=[/?&=])/)
   return (
     <>
       {parts.map((part, i) => (
@@ -175,7 +180,7 @@ export function ExpectedResultCard({ card, rows, testUrl }: { card: ExpectedCard
         ) : (
           <div className="border rounded-lg p-4 bg-white dark:bg-gray-800 space-y-1">
             <p className="text-sm font-medium text-gray-900 dark:text-white">No preview card: show the bare link</p>
-            <p className="font-mono text-xs text-blue-600 dark:text-blue-400 line-clamp-2">
+            <p className="font-mono text-xs text-blue-600 dark:text-blue-400 line-clamp-2 [overflow-wrap:anywhere]">
               <Breakable text={testUrl} />
             </p>
           </div>

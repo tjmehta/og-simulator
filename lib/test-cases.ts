@@ -4,11 +4,13 @@
 // fetcher gets" rows print the same response, so the two cannot differ.
 //
 // Every response is deterministic (same URL, same bytes) and at most
-// MAX_CASE_BYTES. buildCaseResponse measures the encoded body, and a test URL
-// that asks for more gets a 414 instead of the page.
+// MAX_CASE_BYTES. A test URL whose tags exceed MAX_TAGS_BYTES gets a 414 at
+// its first hop, as / does. buildCaseResponse also measures the encoded body,
+// and a page over MAX_CASE_BYTES gets a 414 too; within the tag limit the
+// largest case page (512 KiB of padding plus the tags) stays well under it.
 // Redirect Location headers are path-only and built from the slug allow-list,
 // never from a parameter value, so a hop cannot leave this origin.
-import { buildServedTags, DEFAULT_TITLE, servedTagsToHtml, type ServedTag } from './og-tags'
+import { buildServedTags, DEFAULT_TITLE, MAX_TAGS_BYTES, servedTagsBytes, servedTagsToHtml, type ServedTag } from './og-tags'
 
 export const MAX_REDIRECTS = 5
 /** The largest body a case page serves: 1 MiB. */
@@ -264,7 +266,9 @@ export type CaseResponse =
       /** Byte offset where the padding starts and its length, for late-tags. */
       padding?: { start: number; length: number }
     }
-  | { kind: 'too-large'; status: 414; bytes: number; headers: [string, string][]; text: string; body: Uint8Array }
+  | { kind: 'too-large'; status: 414; limit: 'tags' | 'page'; bytes: number; headers: [string, string][]; text: string; body: Uint8Array }
+
+type TooLargeResponse = Extract<CaseResponse, { kind: 'too-large' }>
 
 const NO_STORE = 'no-store, no-transform'
 // Vercel's CDN gzips or Brotli-compresses text/html for any client that sends
@@ -356,6 +360,8 @@ function pageBody(request: CaseRequest): string {
  * request and base URL always give the same status, headers and bytes.
  */
 export function buildCaseResponse(request: CaseRequest, baseUrl: string): CaseResponse {
+  const tagsBytes = servedTagsBytes(buildServedTags(request.form, baseUrl))
+  if (tagsBytes > MAX_TAGS_BYTES) return tagsTooLargeResponse(tagsBytes)
   if (request.redirects > 0) {
     const location = casePath(request, request.redirects - 1)
     return {
@@ -409,7 +415,7 @@ export function buildCaseResponse(request: CaseRequest, baseUrl: string): CaseRe
   const htmlBody = `${before}${paddingHtml}${paddingHtml ? '\n' : ''}${head}</head>\n<body>\n${bodyStart}${pageBody(request)}${bodyEnd}</body>\n</html>\n`
   const html = encoding === 'windows-1252' ? toWindows1252Text(htmlBody) : htmlBody
   const body = encoding === 'windows-1252' ? encodeWindows1252(html) : new TextEncoder().encode(html)
-  if (body.length > MAX_CASE_BYTES) return tooLarge(body.length)
+  if (body.length > MAX_CASE_BYTES) return tooLarge('page', body.length, pageTooLargeText(body.length))
 
   return {
     kind: 'page',
@@ -428,17 +434,37 @@ export function buildCaseResponse(request: CaseRequest, baseUrl: string): CaseRe
   }
 }
 
-// The page a test URL asks for is over MAX_CASE_BYTES. The status and text
-// depend only on the size, so the same URL always gets the same bytes.
-function tooLarge(bytes: number): CaseResponse {
-  const text =
+function pageTooLargeText(bytes: number): string {
+  return (
     `This test URL asks for a ${bytes.toLocaleString('en-US')}-byte page. ` +
     `Test case pages are limited to ${MAX_CASE_BYTES.toLocaleString('en-US')} bytes (1 MiB). ` +
     'Use fewer images, shorter tag values or less padding.\n'
+  )
+}
+
+/**
+ * The 414 every test URL whose tags exceed MAX_TAGS_BYTES gets, on / (from
+ * proxy.ts) and on /case/. The status and text depend only on the size, so
+ * the same URL always gets the same bytes.
+ */
+export function tagsTooLargeResponse(bytes: number): TooLargeResponse {
+  return tooLarge(
+    'tags',
+    bytes,
+    `This test URL's tags count as ${bytes.toLocaleString('en-US')} bytes, with each character counted at its largest escaped size on the page. ` +
+      `A test URL serves at most ${MAX_TAGS_BYTES.toLocaleString('en-US')} bytes (32 KiB) of tags. ` +
+      'Use shorter values, fewer images or fewer meta tags.\n',
+  )
+}
+
+// A 414 instead of the page. The status and text depend only on the size,
+// so the same URL always gets the same bytes.
+function tooLarge(limit: 'tags' | 'page', bytes: number, text: string): TooLargeResponse {
   const body = new TextEncoder().encode(text)
   return {
     kind: 'too-large',
     status: 414,
+    limit,
     bytes,
     text,
     body,
@@ -479,9 +505,21 @@ function shortPath(path: string): string {
   return query ? `${pathname}?…${hops ? `&redirects=${hops}` : ''}` : pathname
 }
 
+function tooLargeNote(response: TooLargeResponse): string {
+  const bytes = response.bytes.toLocaleString('en-US')
+  return response.limit === 'tags'
+    ? `The tags would count as ${bytes} bytes, over the 32 KiB limit. Use shorter values, fewer images or fewer meta tags.`
+    : `The page would be ${bytes} bytes, over the 1 MiB limit. Use fewer images, shorter tag values or less padding.`
+}
+
 /** What a fetcher that handles this case correctly ends up with. */
 export function expectedResult(request: CaseRequest, baseUrl: string): { card: ExpectedCard; rows: ExpectedRow[] } {
   const rows: ExpectedRow[] = []
+  const first = buildCaseResponse(request, baseUrl)
+  if (first.kind === 'too-large' && first.limit === 'tags') {
+    rows.push({ label: 'Response', value: '414 text/plain; charset=utf-8', note: tooLargeNote(first) })
+    return { card: BARE_LINK, rows }
+  }
   for (let left = request.redirects; left > 0; left--) {
     rows.push({
       label: `Hop ${request.redirects - left + 1}`,
@@ -509,7 +547,7 @@ export function expectedResult(request: CaseRequest, baseUrl: string): { card: E
     rows.push({
       label: 'Page',
       value: `${response.status} ${contentType}`,
-      note: `The page would be ${response.bytes.toLocaleString('en-US')} bytes, over the 1 MiB limit. Use fewer images, shorter tag values or less padding.`,
+      note: tooLargeNote(response),
     })
     return { card: BARE_LINK, rows }
   }

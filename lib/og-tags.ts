@@ -94,6 +94,18 @@ export type BrokenImageType = (typeof BROKEN_IMAGE_TYPES)[number]
 // tags. Images after the tenth are ignored, and the form stops adding them.
 export const MAX_IMAGES = 10
 
+// The most meta tag rows a test URL serves. Each row is a form row on /, so
+// without a cap a 14 KB URL of short tags renders megabytes of form. Rows
+// after the twentieth are ignored, and the form stops adding them.
+export const MAX_META_TAGS = 20
+
+// The most bytes of tags a test URL serves, counted by servedTagsBytes: the
+// tag panel's HTML with each character at the most bytes it takes anywhere /
+// writes it. / repeats each tag in <head>, in the RSC payload and in the
+// panel, so this bounds the whole page. A test URL over it gets a 414 instead
+// (proxy.ts for /, lib/test-cases.ts for /case/).
+export const MAX_TAGS_BYTES = 32 * 1024
+
 export type ImageParam =
   | { kind: 'external'; url: string; delay: number }
   | { kind: 'broken'; type: BrokenImageType; delay: number }
@@ -128,6 +140,30 @@ export function parseImageParams(params: URLSearchParams): ImageParam[] {
     // Anything else, such as an image URL with no image_type, serves no image.
   }
   return result
+}
+
+export type MetaTagParam = { name: string; value: string }
+
+/**
+ * The meta tag rows a test URL asks for, in order, up to MAX_META_TAGS: each
+ * meta_tag_name/meta_tag_value pair with both set, then site_name and url as
+ * og:site_name and og:url when no row sets those and there is room. The form
+ * loads a test URL through this too, so it shows exactly the rows it serves.
+ */
+export function parseMetaTagParams(params: URLSearchParams): MetaTagParam[] {
+  const names = params.getAll('meta_tag_name')
+  const values = params.getAll('meta_tag_value')
+  const rows: MetaTagParam[] = []
+  for (let i = 0; i < Math.max(names.length, values.length) && rows.length < MAX_META_TAGS; i++) {
+    const name = names[i] || ''
+    const value = values[i] || ''
+    if (name && value) rows.push({ name, value })
+  }
+  for (const [param, name] of [['site_name', 'og:site_name'], ['url', 'og:url']] as const) {
+    const value = params.get(param)
+    if (value && rows.length < MAX_META_TAGS && !rows.some((row) => row.name === name)) rows.push({ name, value })
+  }
+  return rows
 }
 
 function buildImages(params: URLSearchParams, baseUrl: string, alt: string | undefined): ImageTag[] {
@@ -168,16 +204,10 @@ function buildImages(params: URLSearchParams, baseUrl: string, alt: string | und
  * the same list, on the server and in the browser.
  */
 export function buildServedTags(params: URLSearchParams, baseUrl: string): ServedTag[] {
-  const names = params.getAll('meta_tag_name')
-  const values = params.getAll('meta_tag_value')
   const custom = new Map<string, string>()
-  for (let i = 0; i < Math.max(names.length, values.length); i++) {
-    const name = names[i] || ''
-    const value = values[i] || ''
-    if (name && value) {
-      custom.delete(name) // a repeated name keeps its last value, in its last position
-      custom.set(name, value)
-    }
+  for (const { name, value } of parseMetaTagParams(params)) {
+    custom.delete(name) // a repeated name keeps its last value, in its last position
+    custom.set(name, value)
   }
 
   const title = params.get('title') || DEFAULT_TITLE
@@ -186,9 +216,9 @@ export function buildServedTags(params: URLSearchParams, baseUrl: string): Serve
   const ogDescription = custom.get('og:description') || description
   // Next resolves an og:url that starts with ./ against the page path; the
   // simulator does not serve those.
-  const requestedUrl = custom.get('og:url') || params.get('url') || ''
+  const requestedUrl = custom.get('og:url') || ''
   const ogUrl = requestedUrl.startsWith('./') ? '' : requestedUrl
-  const siteName = custom.get('og:site_name') || params.get('site_name') || DEFAULT_SITE_NAME
+  const siteName = custom.get('og:site_name') || DEFAULT_SITE_NAME
   const requestedType = custom.get('og:type')
   const ogType = requestedType && (OG_TYPES as readonly string[]).includes(requestedType) ? requestedType : 'website'
   const images = buildImages(params, baseUrl, custom.get('og:image:alt'))
@@ -285,4 +315,52 @@ export function servedTagsToHtml(tags: ServedTag[]): string {
         : `<meta ${tag.attr}="${escapeHtml(tag.key)}" content="${escapeHtml(tag.content)}" />`,
     )
     .join('\n')
+}
+
+// The most bytes one character of a tag name or value takes in any single
+// place / writes it, measured on the served page (TJS-7130). The tag panel
+// prints the HTML as text, so React escapes it a second time (" is
+// &amp;quot;), and the RSC payload's <script> JSON-escapes it twice (a
+// control character is \\u0001).
+function escapedCharBytes(char: string): number {
+  switch (char) {
+    case '"':
+      return 10 // &amp;quot; in the panel
+    case '&':
+      return 9 // &amp;amp; in the panel
+    case '<':
+    case '>':
+      return 8 // &amp;lt; in the panel
+    case "'":
+    case '\u2028':
+    case '\u2029':
+      return 6 // &#x27; in the page, \u2028 in the RSC <script>
+    case '\\':
+      return 4 // \\\\ in the RSC <script>
+  }
+  const code = char.codePointAt(0)!
+  if (code < 0x20 || (code >= 0xd800 && code <= 0xdfff)) return 7 // \\u0001 in the RSC <script>
+  return code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4
+}
+
+function escapedBytes(value: string): number {
+  let bytes = 0
+  for (const char of value) bytes += escapedCharBytes(char)
+  return bytes
+}
+
+/**
+ * The size MAX_TAGS_BYTES limits: the tags' HTML as servedTagsToHtml prints
+ * it, with each character of a name or value counted at its largest escaped
+ * size on the page, so no character makes the page grow faster than this.
+ */
+export function servedTagsBytes(tags: ServedTag[]): number {
+  let bytes = Math.max(0, tags.length - 1) // the newlines between tags
+  for (const tag of tags) {
+    bytes +=
+      tag.kind === 'title'
+        ? '<title></title>'.length + escapedBytes(tag.content)
+        : `<meta ${tag.attr}="" content="" />`.length + escapedBytes(tag.key) + escapedBytes(tag.content)
+  }
+  return bytes
 }
