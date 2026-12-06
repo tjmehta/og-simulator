@@ -1,5 +1,6 @@
 # Crawler-UA matrix from TJS-5714 (check.py), reused unchanged apart from this
-# header and the optional extra-header support below.
+# header, the optional extra-header support below and one FAQ probe that
+# TJS-6961 updated when it changed the custom-tag copy.
 # Usage: crawlers.py <base-url>   e.g. crawlers.py http://127.0.0.1:3460
 # Set OG_VERIFY_HEADER="Name: value" to send one extra header (a Vercel
 # protection-bypass header for a preview behind SSO).
@@ -17,7 +18,7 @@ UAS = {
 }
 sys.path.insert(0, sys.argv[2]) if len(sys.argv)>2 else None
 FAQ_Q = ["How do I test my Open Graph tags?","What&#x27;s the best tool to preview OG meta tags?","How can I check how a link preview will look in Slack or iMessage?","Is there a tool that generates test URLs with custom OG tags?","How can I test how a link preview behaves when the OG image loads slowly?"]
-PROBES = ["such as twitter:site, are not served","It does not fetch tags from your own site","generic approximation","Everything is encoded in the query string","waits that many seconds before returning the image"]
+PROBES = ["Other og: and twitter: names are not served","It does not fetch tags from your own site","generic approximation","Everything is encoded in the query string","waits that many seconds before returning the image"]
 paths = ['/', '/?title=Hello&description=Slow+image+test&site_name=Example&image=&image_type=generate&image_delay=3&image_size=medium']
 import os
 EXTRA = dict([tuple(x.strip() for x in os.environ['OG_VERIFY_HEADER'].split(':', 1))]) if os.environ.get('OG_VERIFY_HEADER') else {}
