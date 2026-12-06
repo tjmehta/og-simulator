@@ -86,8 +86,12 @@ function exactDimension(value: string, fallback: number): number | undefined {
   return side >= MIN_SIDE && side <= MAX_SIDE ? side : undefined
 }
 
+export const BROKEN_IMAGE_TYPES = ['broken-404', 'broken-html'] as const
+export type BrokenImageType = (typeof BROKEN_IMAGE_TYPES)[number]
+
 export type ImageParam =
   | { kind: 'external'; url: string; delay: number }
+  | { kind: 'broken'; type: BrokenImageType; delay: number }
   | { kind: 'generate'; delay: number; size: string; width: string; height: string }
 
 /**
@@ -114,6 +118,7 @@ export function parseImageParams(params: URLSearchParams): ImageParam[] {
     const size = sizes[i] || ''
 
     if (url && type === 'external') result.push({ kind: 'external', url, delay })
+    else if ((BROKEN_IMAGE_TYPES as readonly string[]).includes(type)) result.push({ kind: 'broken', type: type as BrokenImageType, delay })
     else if (type === 'generate' || size || width || height) result.push({ kind: 'generate', delay, size, width, height })
     // Anything else, such as an image URL with no image_type, serves no image.
   }
@@ -125,6 +130,10 @@ function buildImages(params: URLSearchParams, baseUrl: string, alt: string | und
     if (image.kind === 'external') {
       const proxy = `${baseUrl}/api/image-proxy?url=${encodeURIComponent(image.url)}&delay=${image.delay}`
       return { url: new URL(proxy).href, ...(alt && { alt }) }
+    }
+    if (image.kind === 'broken') {
+      const as = image.type === 'broken-404' ? '404' : 'html'
+      return { url: new URL(`${baseUrl}/api/broken-image?as=${as}&delay=${image.delay}`).href, ...(alt && { alt }) }
     }
     const { delay, size, width, height } = image
     const query = new URLSearchParams()

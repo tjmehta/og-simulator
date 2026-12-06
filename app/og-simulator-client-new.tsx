@@ -11,11 +11,26 @@ import { Badge } from '@/components/ui/badge'
 import { Slider } from '@/components/ui/slider'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from 'sonner'
-import { buildServedTags, isServedTagName, OG_TYPES, parseImageParams, servedTagsToHtml } from '@/lib/og-tags'
+import {
+  buildCaseResponse,
+  caseResponseToText,
+  casePath,
+  CASES,
+  DEFAULT_REDIRECT_STATUS,
+  editorPath,
+  expectedResult,
+  isCaseSlug,
+  NORMAL_SLUG,
+  REDIRECT_STATUSES,
+  type CaseRequest,
+  type RedirectStatus,
+} from '@/lib/test-cases'
+import { CaseOwnedRow, ExpectedResultCard, TestCaseFields, type TestCaseChoice } from './test-case-panels'
+import { buildServedTags, isServedTagName, OG_TYPES, parseImageParams, servedTagsToHtml, type BrokenImageType } from '@/lib/og-tags'
 
 interface ImageConfig {
   id: string
-  type: 'generate' | 'external'
+  type: 'generate' | 'external' | BrokenImageType
   url?: string
   width?: string
   height?: string
@@ -40,6 +55,29 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
   const [title, setTitle] = useState(fromTestUrl ? searchParams.get('title') ?? '' : 'Test Page Title')
   const [description, setDescription] = useState(fromTestUrl ? searchParams.get('description') ?? '' : 'Test page description for OG tag generation')
   const [delay, setDelay] = useState([parseFloat(searchParams.get('delay') || '0')])
+  // A failure-mode test case, loaded from an editor URL such as /?case=charset&declared=meta.
+  const [testCase, setTestCase] = useState<TestCaseChoice>(() => {
+    const slug = searchParams.get('case') ?? ''
+    return isCaseSlug(slug) ? slug : 'normal'
+  })
+  const [variant, setVariant] = useState<Record<string, string>>(() => {
+    const result: Record<string, string> = {}
+    for (const definition of Object.values(CASES)) {
+      for (const { param, options } of definition.variants) {
+        const value = searchParams.get(param)
+        if (value && options.some((option) => option.value === value)) result[param] = value
+      }
+    }
+    return result
+  })
+  const [redirects, setRedirects] = useState(() => {
+    const value = searchParams.get('redirects') ?? ''
+    return /^[0-5]$/.test(value) ? Number(value) : 0
+  })
+  const [redirectStatus, setRedirectStatus] = useState<RedirectStatus>(() => {
+    const value = searchParams.get('redirect_status') ?? ''
+    return (REDIRECT_STATUSES as readonly string[]).includes(value) ? (value as RedirectStatus) : DEFAULT_REDIRECT_STATUS
+  })
   // Loaded by the rules the served tags use, so any test URL, including one
   // from an older version of the form, fills the form with exactly the images
   // it serves.
@@ -47,6 +85,8 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
     parseImageParams(searchParams).map((image, i) =>
       image.kind === 'external'
         ? { id: `img-${i}`, type: 'external', url: image.url, delay: image.delay }
+        : image.kind === 'broken'
+          ? { id: `img-${i}`, type: image.type, delay: image.delay }
         : {
             id: `img-${i}`,
             type: 'generate',
@@ -122,6 +162,13 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
         params.append('image_size', '')
         params.append('image_width', '')
         params.append('image_height', '')
+      } else if (image.type === 'broken-404' || image.type === 'broken-html') {
+        params.append('image', '')
+        params.append('image_type', image.type)
+        params.append('image_delay', image.delay.toString())
+        params.append('image_size', '')
+        params.append('image_width', '')
+        params.append('image_height', '')
       } else if (image.type === 'generate') {
         params.append('image', '') // Empty for generated images
         params.append('image_type', 'generate')
@@ -142,7 +189,33 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
   }
 
   const testParams = getTestParams()
-  const testUrl = `${baseUrl}?${testParams.toString()}`
+  // A test case, or a normal page reached through redirects, is served from
+  // /case/<slug>. A normal page with no redirects stays at /?….
+  const caseVariant: Record<string, string> = {}
+  for (const { param, options } of testCase === 'normal' ? [] : CASES[testCase].variants) {
+    caseVariant[param] = variant[param] ?? options[0].value
+  }
+  const caseRequest: CaseRequest | null =
+    testCase !== 'normal' || redirects > 0
+      ? { slug: testCase === 'normal' ? NORMAL_SLUG : testCase, redirects, redirectStatus, variant: caseVariant, form: testParams }
+      : null
+  const testUrl = caseRequest ? `${baseUrl}${casePath(caseRequest)}` : `${baseUrl}?${testParams.toString()}`
+  const expected = caseRequest ? expectedResult(caseRequest, baseUrl) : null
+  // The HTML panel for a case: each hop's status and Location, then the final
+  // page's status line, headers and HTML, exactly as /case/<slug> serves them.
+  const servedResponseText = caseRequest
+    ? [
+        ...Array.from({ length: redirects }, (_, i) =>
+          caseResponseToText(buildCaseResponse({ ...caseRequest, redirects: redirects - i }, baseUrl)),
+        ),
+        caseRequest.slug === NORMAL_SLUG
+          ? `The last hop lands on the normal test page, whose <head> carries these tags:\n\n${servedTagsToHtml(buildServedTags(testParams, baseUrl))}`
+          : caseResponseToText(buildCaseResponse({ ...caseRequest, redirects: 0 }, baseUrl)),
+      ].join('\n')
+    : null
+  // Form sections the chosen case serves in its own way.
+  const caseOwnsImages = testCase === 'relative-image' || testCase === 'missing-tags'
+  const caseOwnsMetaTags = testCase === 'missing-tags'
   const servedTags = buildServedTags(testParams, baseUrl)
   const servedTagsHtml = servedTagsToHtml(servedTags)
   const servedContent = (key: string) =>
@@ -153,14 +226,14 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
   // Form images that reach the test URL, in order; each serves one og:image.
   const servedImageUrl = (image: ImageConfig): string | undefined => {
     const index = images
-      .filter((img) => img.type === 'generate' || img.url)
+      .filter((img) => img.type !== 'external' || img.url)
       .findIndex((img) => img.id === image.id)
     return index < 0 ? undefined : servedImageUrls[index]
   }
 
   // Update browser URL as form changes
   useEffect(() => {
-    const params = getTestParams()
+    const params = caseRequest ? new URLSearchParams(editorPath(caseRequest).slice(2)) : getTestParams()
 
     // Compare current URL params with new params (order-independent)
     const currentParams = new URLSearchParams(window.location.search)
@@ -197,7 +270,7 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
       window.history.replaceState({}, '', newUrl)
     }
 
-  }, [title, description, delay, images, metaTags])
+  }, [title, description, delay, images, metaTags, testCase, variant, redirects, redirectStatus])
 
   // Image management functions
   const addImage = () => {
@@ -265,6 +338,17 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
+              <TestCaseFields
+                testCase={testCase}
+                onTestCaseChange={setTestCase}
+                variant={caseVariant}
+                onVariantChange={(param, value) => setVariant((prev) => ({ ...prev, [param]: value }))}
+                redirects={redirects}
+                onRedirectsChange={setRedirects}
+                redirectStatus={redirectStatus}
+                onRedirectStatusChange={setRedirectStatus}
+              />
+
               <div className="space-y-2">
                 <Label htmlFor="title">Title</Label>
                 <Input
@@ -298,6 +382,9 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
               </div>
 
               {/* Images Section */}
+              {caseOwnsImages ? (
+                <CaseOwnedRow name="og:image" note={testCase === 'relative-image' ? 'set by the test case' : 'not served by the test case'} />
+              ) : (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <Label className="text-base font-medium">Images ({images.length})</Label>
@@ -334,11 +421,15 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
                         <Label className="text-sm">Image Type</Label>
                         <Select
                           value={image.type}
-                          onValueChange={(value: 'generate' | 'external') =>
+                          onValueChange={(value: ImageConfig['type']) =>
                             updateImage(image.id, {
                               type: value,
                               // Clear type-specific fields when switching
-                              ...(value === 'external' ? { width: undefined, height: undefined, size: undefined } : { url: undefined })
+                              ...(value === 'external'
+                                ? { width: undefined, height: undefined, size: undefined }
+                                : value === 'generate'
+                                  ? { url: undefined }
+                                  : { url: undefined, width: undefined, height: undefined, size: undefined })
                             })
                           }
                         >
@@ -348,6 +439,8 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
                           <SelectContent>
                             <SelectItem value="generate">📷 Generate Placeholder</SelectItem>
                             <SelectItem value="external">🔗 External URL</SelectItem>
+                            <SelectItem value="broken-404">⚠️ Broken: 404</SelectItem>
+                            <SelectItem value="broken-html">⚠️ Broken: PNG sent as text/html</SelectItem>
                           </SelectContent>
                         </Select>
                       </div>
@@ -416,6 +509,14 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
                         </div>
                       )}
 
+                      {(image.type === 'broken-404' || image.type === 'broken-html') && (
+                        <p className="p-3 bg-amber-50 dark:bg-amber-950/20 rounded-lg border border-amber-200 dark:border-amber-800 text-sm text-gray-700 dark:text-gray-300 text-pretty">
+                          {image.type === 'broken-404'
+                            ? 'og:image points to a URL that answers 404 Not Found with a text body.'
+                            : 'og:image points to a URL that answers 200 with valid PNG bytes but Content-Type: text/html and nosniff.'}
+                        </p>
+                      )}
+
                       {/* Image Delay */}
                       <div className="space-y-2">
                         <Label className="text-sm">Image Load Delay: {image.delay}s</Label>
@@ -433,7 +534,7 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
                         <div className="space-y-2">
                           <div className="flex items-center justify-between">
                             <Label className="text-sm text-gray-700 dark:text-gray-300">
-                              {image.type === 'external' ? 'Proxy URL:' : 'Generated URL:'}
+                              {image.type === 'external' ? 'Proxy URL:' : image.type === 'generate' ? 'Generated URL:' : 'Broken image URL:'}
                             </Label>
                             <Button
                               onClick={() => copyText(servedImageUrl(image) ?? '', 'Image URL copied!')}
@@ -452,8 +553,12 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
                   </Card>
                 ))}
               </div>
+              )}
 
               {/* Meta Tags Section */}
+              {caseOwnsMetaTags ? (
+                <CaseOwnedRow name="Meta tags" note="not served by the test case" />
+              ) : (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <Label className="text-base font-medium">Meta Tags ({metaTags.length})</Label>
@@ -541,6 +646,7 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
                   </Card>
                 ))}
               </div>
+              )}
 
               <div className="space-y-2">
                 <div className="flex gap-2">
@@ -587,6 +693,8 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
                       ])
                       setDelay([0])
                       setImages([])
+                      setTestCase('normal')
+                      setRedirects(0)
                       toast.info('Form cleared')
                     }}
                     variant="outline"
@@ -634,7 +742,10 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
               </CardContent>
             </Card>
 
-                        {/* Social Media Preview */}
+            {/* Social Media Preview, or for a test case what a correct fetcher gets */}
+            {expected ? (
+              <ExpectedResultCard card={expected.card} rows={expected.rows} testUrl={testUrl} />
+            ) : (
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
@@ -683,6 +794,7 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
                 </div>
               </CardContent>
             </Card>
+            )}
 
             {/* HTML OG Tags Preview */}
             <Card>
@@ -692,16 +804,22 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
                   HTML OG Tags Preview
                 </CardTitle>
                 <CardDescription>
-                  The tags the test URL serves for these values, as they appear in its &lt;head&gt;
+                  {servedResponseText
+                    ? 'The status, headers and HTML the test URL serves, hop by hop'
+                    : 'The tags the test URL serves for these values, as they appear in its <head>'}
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="bg-gray-900 text-green-400 p-4 rounded-lg font-mono text-sm overflow-x-auto">
-                  <pre className="whitespace-pre-wrap" data-testid="served-tags">{servedTagsHtml}</pre>
+                  {servedResponseText ? (
+                    <pre className="whitespace-pre-wrap [overflow-wrap:anywhere] max-h-[32rem] overflow-y-auto" data-testid="served-response">{servedResponseText}</pre>
+                  ) : (
+                    <pre className="whitespace-pre-wrap" data-testid="served-tags">{servedTagsHtml}</pre>
+                  )}
                 </div>
                 <div className="mt-3 flex gap-2">
                   <Button
-                    onClick={() => copyText(servedTagsHtml, 'Meta tags HTML copied to clipboard!')}
+                    onClick={() => copyText(servedResponseText ?? servedTagsHtml, 'Meta tags HTML copied to clipboard!')}
                     size="sm"
                     variant="outline"
                   >
@@ -712,7 +830,7 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
             </Card>
 
             {/* Images Preview */}
-            {images.length > 0 && (
+            {images.length > 0 && !caseOwnsImages && (
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
@@ -729,7 +847,7 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
                       <div key={image.id} className="border rounded-lg p-3 space-y-2">
                         <div className="flex items-center justify-between">
                           <Badge variant="outline">
-                            Image {index + 1} - {image.type === 'external' ? '🔗 External' : '📷 Generated'}
+                            Image {index + 1} - {image.type === 'external' ? '🔗 External' : image.type === 'generate' ? '📷 Generated' : '⚠️ Broken'}
                           </Badge>
                           {image.delay > 0 && (
                             <Badge variant="secondary">
@@ -753,7 +871,7 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
                                 }}
                               />
                               <div className="hidden w-full h-full bg-gray-200 dark:bg-gray-700 items-center justify-center text-gray-500 text-xs">
-                                Loading...
+                                {image.type === 'broken-404' || image.type === 'broken-html' ? 'Broken on purpose' : 'Loading...'}
                               </div>
                             </div>
                             <div className="text-xs font-mono text-gray-500 break-all">
