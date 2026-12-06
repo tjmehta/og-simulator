@@ -6,14 +6,14 @@ OG Simulator does not fetch or check tags on your own site. It serves test tags 
 
 ## Pages
 
-- [OG Simulator](https://og-simulator.vercel.app/): the simulator form, a generic preview card, an approximate preview of the meta tag HTML and a short FAQ.
+- [OG Simulator](https://og-simulator.vercel.app/): the simulator form, a generic preview card, the meta tags built from the form's values, exactly as the test URL serves them, and a short FAQ.
 
 ## What a test URL can set
 
 - Title and description, served as og:title, og:description, twitter:title and twitter:description.
 - Site name (og:site_name). The og:type defaults to website and twitter:card defaults to summary_large_image.
-- Custom meta tags that override og:title, og:description, og:url, og:type, og:site_name, og:locale, twitter:card, twitter:title or twitter:description. Tags whose names do not start with og: or twitter: are added as plain meta name tags. Other og: and twitter: names, such as twitter:site or og:image:alt, are not served.
-- Images: a generated gradient placeholder (600×315, 1200×630, 1920×1080 or a custom width and height) or your own image URL fetched through a proxy. Each image can have its own load delay.
+- Custom meta tags that set og:title, og:description, og:url, og:type, og:site_name, og:locale, og:image:alt, twitter:card, twitter:site, twitter:creator, twitter:title or twitter:description. og:type must be an Open Graph type such as website or article, and og:image:alt is added to each image. Tags whose names do not start with og: or twitter: are added as plain meta name tags. Other og: and twitter: names are not served.
+- Images: a generated gradient placeholder (600×315, 1200×630, 1920×1080 or a custom width and height) or your own image URL fetched through a proxy. Each image can have its own load delay. Generated images also get og:image:type, plus og:image:width and og:image:height when the size is a preset or a custom width and height in whole pixels from 100 to 2000.
 - A page load delay that makes the page's meta tags arrive late.
 
 The form's sliders set each delay from 0 to 10 seconds in half-second steps.
