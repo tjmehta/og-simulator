@@ -9,7 +9,7 @@ Try it out - [OG Simulator](https://og-simulator.vercel.app)
 The canonical public URL is `https://og-simulator.vercel.app/`.
 `app/sitemap.ts` publishes only this URL at `/sitemap.xml`; simulator query
 parameters, user-supplied content, and image API routes are not sitemap entries.
-`app/robots.ts` publishes `/robots.txt`, allows the public page, disallows `/api/`,
+`app/robots.ts` publishes `/robots.txt`, allows the public page and `/case/`, disallows `/api/`,
 and points to the absolute production sitemap URL.
 
 `app/layout.tsx` owns the canonical link and the public Google Search Console
@@ -35,3 +35,27 @@ Preview" panel and Copy HTML print the same list, so the panel always shows
 what the test URL serves. `.claude/skills/verify-og-simulator/journeys/tags.mjs`
 checks this against a running build:
 `node .claude/skills/verify-og-simulator/journeys/tags.mjs http://localhost:3000`.
+
+## Failure-mode test cases
+
+`lib/test-cases.ts` defines the cases (relative og:image, missing tags, late
+tags, windows-1252, tags added by JavaScript, error status) and the redirect
+hops, and builds each response's exact status, headers and bytes. The served
+page and the form's "What a correct fetcher gets" card and HTML panel all read
+that one builder. `/case/<slug>` is rewritten in `next.config.ts` to
+`pages/api/case/[slug].ts`: a Pages Router API route, because Next 15.5 drops
+`Content-Length` from App Router route handler responses. Case pages and 414s
+also send `Content-Encoding: identity`: Vercel's CDN otherwise compresses
+`text/html` for any client that sends `Accept-Encoding`, despite
+`no-transform`, and drops `Content-Length`. Static files in
+`public/case/` are served before the rewrite; `public/case/relative-image.png`
+and `public/relative-image.png` are the relative og:image markers.
+
+Each redirect's `Location` is a path built from the slug allow-list, never
+from a parameter value. Unknown cases or values answer 400, at most 5 hops,
+and every `/case/` response is at most 1 MiB: the builder measures the encoded body and
+answers 414 with a plain-text reason when a test URL asks for more. Every test
+URL, `/` included, serves at most 10 images (`MAX_IMAGES` in `lib/og-tags.ts`),
+and the form stops adding images there. `app/api/broken-image/route.ts` serves
+the two broken image types. `.claude/skills/verify-og-simulator/journeys/scenarios.mjs`
+checks every case by raw request and with two open-source unfurlers.

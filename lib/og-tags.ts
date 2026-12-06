@@ -86,14 +86,23 @@ function exactDimension(value: string, fallback: number): number | undefined {
   return side >= MIN_SIDE && side <= MAX_SIDE ? side : undefined
 }
 
+export const BROKEN_IMAGE_TYPES = ['broken-404', 'broken-html'] as const
+export type BrokenImageType = (typeof BROKEN_IMAGE_TYPES)[number]
+
+// The most images a test URL serves. Each image repeats its URLs and the
+// og:image:alt value, so without a cap a 14 KB URL could ask for megabytes of
+// tags. Images after the tenth are ignored, and the form stops adding them.
+export const MAX_IMAGES = 10
+
 export type ImageParam =
   | { kind: 'external'; url: string; delay: number }
+  | { kind: 'broken'; type: BrokenImageType; delay: number }
   | { kind: 'generate'; delay: number; size: string; width: string; height: string }
 
 /**
- * The images a test URL asks for, in order, by the rules the served tags use.
- * The form loads a test URL through this too, so a URL from any version of
- * the form fills it with exactly the images that URL serves.
+ * The images a test URL asks for, in order, by the rules the served tags use,
+ * up to MAX_IMAGES. The form loads a test URL through this too, so a URL from
+ * any version of the form fills it with exactly the images that URL serves.
  */
 export function parseImageParams(params: URLSearchParams): ImageParam[] {
   const images = params.getAll('image')
@@ -105,7 +114,7 @@ export function parseImageParams(params: URLSearchParams): ImageParam[] {
   const count = Math.max(images.length, types.length, delays.length, widths.length, heights.length, sizes.length)
   const result: ImageParam[] = []
 
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i < count && result.length < MAX_IMAGES; i++) {
     const url = images[i] || ''
     const type = types[i] || ''
     const delay = finiteDelay(delays[i])
@@ -114,6 +123,7 @@ export function parseImageParams(params: URLSearchParams): ImageParam[] {
     const size = sizes[i] || ''
 
     if (url && type === 'external') result.push({ kind: 'external', url, delay })
+    else if ((BROKEN_IMAGE_TYPES as readonly string[]).includes(type)) result.push({ kind: 'broken', type: type as BrokenImageType, delay })
     else if (type === 'generate' || size || width || height) result.push({ kind: 'generate', delay, size, width, height })
     // Anything else, such as an image URL with no image_type, serves no image.
   }
@@ -125,6 +135,10 @@ function buildImages(params: URLSearchParams, baseUrl: string, alt: string | und
     if (image.kind === 'external') {
       const proxy = `${baseUrl}/api/image-proxy?url=${encodeURIComponent(image.url)}&delay=${image.delay}`
       return { url: new URL(proxy).href, ...(alt && { alt }) }
+    }
+    if (image.kind === 'broken') {
+      const as = image.type === 'broken-404' ? '404' : 'html'
+      return { url: new URL(`${baseUrl}/api/broken-image?as=${as}&delay=${image.delay}`).href, ...(alt && { alt }) }
     }
     const { delay, size, width, height } = image
     const query = new URLSearchParams()

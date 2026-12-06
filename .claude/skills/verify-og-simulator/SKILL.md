@@ -1,11 +1,11 @@
 ---
 name: verify-og-simulator
-description: Build OG Simulator, run it with `next start` on an owned port, and prove the image endpoints' security and delay contract plus the crawler-UA matrix (title/meta in <head>, FAQ, JSON-LD, llms.txt). Use after any change to app/api/**, next.config.ts, package.json or a Next/React/sharp upgrade, and against a Vercel preview before merge.
+description: Build OG Simulator, run it with `next start` on an owned port, and prove the image endpoints' security and delay contract, the crawler-UA matrix (title/meta in <head>, FAQ, JSON-LD, llms.txt) and the failure-mode test cases at /case/<slug>. Use after any change to app/api/**, pages/api/**, lib/test-cases.ts, next.config.ts, package.json or a Next/React/sharp upgrade, and against a Vercel preview before merge.
 ---
 
 # Verify OG Simulator
 
-Two stdlib-only Python journeys live in `journeys/`:
+Four journeys live in `journeys/`: two stdlib-only Python scripts and two Node scripts.
 
 - `endpoints.py` checks `/api/image-proxy` and `/api/generate-image`: schemes,
   reserved addresses (also after each redirect hop), raster-only content, the
@@ -20,6 +20,23 @@ Two stdlib-only Python journeys live in `journeys/`:
   `og:title` there. Googlebot runs JavaScript and is outside Next's default
   list, so it is reported but not asserted.
 - `tags.mjs` (Node, with Chrome and an out-of-repo playwright-core) checks that the tag panel prints exactly the tags each test URL serves, for fixed rows, a form-driven edit and a seeded fuzz pass over random test URLs: `node .claude/skills/verify-og-simulator/journeys/tags.mjs http://127.0.0.1:3460`. `FUZZ_SEED` and `FUZZ_COUNT` (default 6961 and 40) replay or widen the fuzz pass.
+
+- `scenarios.mjs` (Node) checks every failure-mode test case at `/case/<slug>`,
+  the redirect hops and the broken image types. For each it makes the raw
+  request and asserts status, headers and bytes: path-only `Location` on 301/302
+  hops, open-redirect and slug probes, exact `Content-Length` and identity encoding at most 1 MiB, asked for with `Accept-Encoding: gzip, deflate, br`, adversarial size probes (up to 10
+  images, a long `og:image:alt`, raw `"` and `<`) that get at most 1 MiB or a
+  414 and the same bytes twice, the 10-image cap, no
+  compression, `Range` ignored, windows-1252 bytes, escaped inline JSON, 400 for
+  anything outside the allow-list. It then runs two open-source unfurlers,
+  open-graph-scraper@6.13.0 and unfurl.js@6.4.0, against the case and against a
+  normal test page with the same values, and checks the case changes what they
+  return. It installs them on first run with `--ignore-scripts` into
+  `$OG_VERIFY_UNFURLERS` (default `$TMPDIR/og-verify-unfurlers`), outside the
+  repo. For a loopback base it lets open-graph-scraper reach exactly 127.0.0.1,
+  in that process only. Run: `node .claude/skills/verify-og-simulator/journeys/scenarios.mjs http://127.0.0.1:3460`.
+  Against a protected preview, set `VERCEL_PROTECTION_BYPASS`; the script sends
+  it only to the base URL and never prints it.
 
 All exit 0 only on `ALL PASS`.
 
@@ -37,6 +54,12 @@ All exit 0 only on `ALL PASS`.
 | generate-image | `width`/`height` whole numbers 100-2000 (default 1200x630) | PNG of that size |
 | generate-image | anything else for width/height | 400 |
 | both | `delay` | clamped to 0-10 s; fractions kept; non-numeric or negative means 0 |
+| `/case/<slug>` | slug or variant value outside `lib/test-cases.ts`, `redirects` not 0-5, status not 301/302, `normal` with 0 hops | 400 |
+| `/case/<slug>` | `redirects` 1-5 | 301/302, `Location` = `/case/<slug>?…&redirects=N-1` (or `/?…` for `normal`), path only |
+| `/case/<slug>` | page body would exceed 1 MiB | 414 `text/plain` with the size, `Content-Encoding: identity`, `Content-Length`, nosniff, `no-store, no-transform` |
+| `/case/<slug>` | otherwise | the case page, `Content-Encoding: identity` and `Content-Length` even when the client sends `Accept-Encoding`, nosniff, `no-store, no-transform`, at most 1 MiB |
+| any test URL | more than 10 images | only the first 10 are served |
+| broken-image | `as=404` / `as=html` | 404 `text/plain` / 200 PNG bytes as `text/html` with nosniff and sandbox CSP |
 
 Every refusal is a short `text/plain` body with nosniff.
 

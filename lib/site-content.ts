@@ -1,6 +1,6 @@
 // Public copy for the home page. The visible FAQ and the FAQPage JSON-LD both
 // read from FAQ, so the two texts cannot drift apart. Every sentence must stay
-// true of lib/og-tags.ts, app/page.tsx and the /api image routes.
+// true of lib/og-tags.ts, lib/test-cases.ts, app/page.tsx and the /api routes.
 
 export const SITE_URL = 'https://og-simulator.vercel.app/'
 
@@ -26,11 +26,16 @@ export const FAQ: { question: string; answer: string }[] = [
   {
     question: 'Is there a tool that generates test URLs with custom OG tags?',
     answer:
-      'Yes. OG Simulator builds a test URL from its form: title, description, site name, images, a page delay and custom meta tags. Everything is encoded in the query string, so the link needs no account or saved state. Custom tags can set og:title, og:description, og:url, og:type, og:site_name, og:locale, og:image:alt, twitter:card, twitter:site, twitter:creator, twitter:title and twitter:description. og:type must be an Open Graph type such as website or article, and og:image:alt is added to each image. Tags whose names do not start with og: or twitter: are added as plain meta name tags. Other og: and twitter: names are not served. Generated images also get og:image:type, plus og:image:width and og:image:height when the size is a preset or a custom width and height in whole pixels from 100 to 2000.',
+      'Yes. OG Simulator builds a test URL from its form: title, description, site name, images, a page delay and custom meta tags. Everything is encoded in the query string, so the link needs no account or saved state. Custom tags can set og:title, og:description, og:url, og:type, og:site_name, og:locale, og:image:alt, twitter:card, twitter:site, twitter:creator, twitter:title and twitter:description. og:type must be an Open Graph type such as website or article, and og:image:alt is added to each image. A test URL serves up to 10 images. Tags whose names do not start with og: or twitter: are added as plain meta name tags. Other og: and twitter: names are not served. Generated images also get og:image:type, plus og:image:width and og:image:height when the size is a preset or a custom width and height in whole pixels from 100 to 2000.',
   },
   {
     question: 'How can I test how a link preview behaves when the OG image loads slowly?',
     answer:
       'Add an image in OG Simulator and set its image load delay. The test URL’s og:image then points to an OG Simulator endpoint that waits that many seconds before returning the image: either a generated placeholder (600×315, 1200×630, 1920×1080 or a custom size) or your own image URL fetched through a proxy. A separate page load delay makes the page’s own meta tags arrive late. The form’s sliders set each delay from 0 to 10 seconds in half-second steps.',
+  },
+  {
+    question: 'How can I test my link-preview code against redirects, missing tags or a bad charset?',
+    answer:
+      'Pick a test case at the top of the OG Simulator form. The test URL moves to /case/ and serves your tags with one thing changed: a relative og:image, missing tags, tags after 16 to 512 KiB of padding, a windows-1252 page, tags added only by JavaScript, or a 404 or 500 status. Any test URL can also start with up to 5 redirects (301 or 302), which only ever point to OG Simulator’s own pages. Image Type adds two broken images: one answers 404, the other sends PNG bytes labeled text/html. For each case the simulator shows what a correct fetcher gets, so you can compare your code’s result with it. Every /case/ response is at most 1 MiB; a test URL that would make a bigger case page answers 414 instead.',
   },
 ]
