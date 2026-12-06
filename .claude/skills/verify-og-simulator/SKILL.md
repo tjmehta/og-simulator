@@ -13,7 +13,12 @@ Two stdlib-only Python journeys live in `journeys/`:
   and the 0-10 s delay clamp with half seconds honored. It starts two loopback
   stub servers for the HTML, SVG, oversize, slow and redirect cases.
 - `crawlers.py` is the TJS-5714 crawler matrix: 8 user agents against `/`, a
-  test URL and `/llms.txt`, plus robots and sitemap.
+  test URL and `/llms.txt` (24 rows), plus robots and sitemap. Then 8
+  `htmlLimitedBots` rows request `/?delay=1`. That delay makes Next stream
+  metadata into `<body>` for user agents outside the list, so Chrome must lose
+  `<title>` from `<head>` and each AI crawler must keep `<title>` and
+  `og:title` there. Googlebot runs JavaScript and is outside Next's default
+  list, so it is reported but not asserted.
 
 Both exit 0 only on `ALL PASS`.
 
@@ -104,5 +109,6 @@ journeys against og-simulator.vercel.app.
 
 `next.config.ts` copies Next's default `htmlLimitedBots` list. Compare it
 with `node_modules/next/dist/shared/lib/router/utils/html-bots.js` and update
-both the list and the version named in the comment. Then rerun `crawlers.py`:
-`titleInHead=True` for each AI crawler proves the list still works.
+both the list and the version named in the comment. Then rerun `crawlers.py`.
+The `/?delay=1` rows prove the list still works. The matrix's `titleInHead`
+column does not: without a delay Next puts `<title>` in `<head>` for Chrome too.

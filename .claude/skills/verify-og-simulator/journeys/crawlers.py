@@ -1,5 +1,5 @@
 # Crawler-UA matrix from TJS-5714 (check.py), reused unchanged apart from this
-# header and the optional extra-header support below.
+# header, the optional extra-header support and the htmlLimitedBots rows below.
 # Usage: crawlers.py <base-url>   e.g. crawlers.py http://127.0.0.1:3460
 # Set OG_VERIFY_HEADER="Name: value" to send one extra header (a Vercel
 # protection-bypass header for a preview behind SSO).
@@ -52,6 +52,21 @@ for name, ua in UAS.items():
     g = st == 200 and ct.startswith('text/plain') and body.startswith('# OG Simulator') and 'og-simulator.vercel.app/' in body
     ok &= g
     print(f"{'PASS' if g else 'FAIL'} {name:16} /llms.txt {st} {ct} {len(body)}B")
+# htmlLimitedBots check. When metadata resolves quickly, Next puts <title> in
+# <head> for every user agent, so the matrix above cannot tell whether the list
+# works. A 1 s page delay makes Next stream metadata into <body> for user
+# agents outside htmlLimitedBots. Chrome must lose <title> from <head> (proves
+# the probe is sensitive) and every other crawler must keep <title> and
+# og:title there. Googlebot runs JavaScript and is outside Next's default list,
+# so it is reported but not asserted.
+for name, ua in UAS.items():
+    st, ct, body = get('/?title=Delayed&delay=1', ua)
+    head = body[:body.find('</head>')]
+    in_head = '<title>' in head and 'property="og:title"' in head
+    expected = {'Chrome': False, 'Googlebot': None}.get(name, True)
+    g = st == 200 and (expected is None or in_head == expected)
+    ok &= g
+    print(f"{'PASS' if g else 'FAIL'} {name:16} /?delay=1 {st} titleAndOgInHead={in_head} expected={expected}")
 for p in ['/robots.txt','/sitemap.xml']:
     st, ct, body = get(p, UAS['GPTBot']); print(p, st, ct); print(body)
 print('ALL PASS' if ok else 'SOME FAIL')
