@@ -200,9 +200,9 @@ export function buildServedTags(params: URLSearchParams, baseUrl: string): Serve
   property('og:locale', custom.get('og:locale'))
   for (const image of images) {
     property('og:image', image.url)
+    property('og:image:type', image.type)
     property('og:image:width', image.width)
     property('og:image:height', image.height)
-    property('og:image:type', image.type)
     property('og:image:alt', image.alt)
   }
   property('og:type', ogType)
