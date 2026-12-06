@@ -29,7 +29,7 @@ Choosing a test case moves the test URL to /case/<case> and serves the form's ta
 - client-js: the HTML has no title or meta tags; an inline script at the end of <body> adds them when a browser runs it.
 - error-status: the full tag set with a 404 or 500 status (status=404 or 500).
 
-Any test URL can start with 1 to 5 redirects (redirects=1 to 5, redirect_status=301 or 302). Each Location is a path on OG Simulator itself, never a URL from the query string. /case/normal with redirects=1 to 5 ends on the normal test page. The image type can also be a broken image that answers 404, or one that sends PNG bytes with Content-Type text/html. Unknown cases or values answer 400. Every response is at most 1 MiB; a test URL that would make a bigger page answers 414 with a plain-text reason instead.
+Any test URL can start with 1 to 5 redirects (redirects=1 to 5, redirect_status=301 or 302). Each Location is a path on OG Simulator itself, never a URL from the query string. /case/normal with redirects=1 to 5 ends on the normal test page. The image type can also be a broken image that answers 404, or one that sends PNG bytes with Content-Type text/html. Unknown cases or values answer 400. Every /case/ response is at most 1 MiB; a test URL that would make a bigger case page answers 414 with a plain-text reason instead.
 
 Example: https://og-simulator.vercel.app/case/late-tags?title=Hello&prefix_kb=256&redirects=2 redirects twice, then serves og:title "Hello" after 256 KiB of padding.
 

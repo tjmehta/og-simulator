@@ -50,7 +50,7 @@ and `public/relative-image.png` are the relative og:image markers.
 
 Each redirect's `Location` is a path built from the slug allow-list, never
 from a parameter value. Unknown cases or values answer 400, at most 5 hops,
-and every response is at most 1 MiB: the builder measures the encoded body and
+and every `/case/` response is at most 1 MiB: the builder measures the encoded body and
 answers 414 with a plain-text reason when a test URL asks for more. Every test
 URL, `/` included, serves at most 10 images (`MAX_IMAGES` in `lib/og-tags.ts`),
 and the form stops adding images there. `app/api/broken-image/route.ts` serves

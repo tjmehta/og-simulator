@@ -382,6 +382,18 @@ function rawPath(path) {
   const normalCount = (normal.body.toString().match(/<meta property="og:image" /g) ?? []).length
   check('image cap: the normal page serves at most 10 og:image tags', normal.status === 200 && normalCount === 10, `${normal.status}, ${normalCount} og:image tags, ${normal.body.length.toLocaleString('en-US')} bytes`)
 
+  // Next groups repeated query keys before the route sees them, and the form
+  // panel groups them the same way, so interleaved and grouped image arrays
+  // serve the same bytes and the same Location.
+  const one = (n) => `&image=&image_type=generate&image_delay=0&image_size=${n}&image_width=&image_height=`
+  const interleaved = `/case/charset?title=Order${one('small')}${one('large')}`
+  const grouped = '/case/charset?title=Order&image=&image=&image_type=generate&image_type=generate&image_delay=0&image_delay=0&image_size=small&image_size=large&image_width=&image_width=&image_height=&image_height='
+  const [pi, pg] = [await rawPath(interleaved), await rawPath(grouped)]
+  const [ri, rg] = [await rawPath(`${interleaved}&redirects=1`), await rawPath(`${grouped}&redirects=1`)]
+  check('query order: interleaved and grouped image arrays serve the same bytes and Location',
+    pi.status === 200 && pi.body.equals(pg.body) && ri.status === 301 && ri.headers.location === rg.headers.location && /image=&image=&image_type=generate&image_type=generate/.test(ri.headers.location ?? ''),
+    `${pi.body.length} vs ${pg.body.length} bytes; ${ri.headers.location?.slice(0, 60)}…`)
+
   // The 414 is the same response the form's Served Response panel prints.
   const over = await rawPath(fill(`/case/late-tags?prefix_kb=512${images(10)}${ALT}`, '"', ''))
   check('oversize page: 414 with no tags and no padding', over.status === 414 && !/og:|<script/.test(over.body.toString()), `${over.status} ${over.body.toString().trim()}`)
