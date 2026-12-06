@@ -13,7 +13,7 @@ OG Simulator does not fetch or check tags on your own site. It serves test tags 
 - Title and description, served as og:title, og:description, twitter:title and twitter:description.
 - Site name (og:site_name). The og:type defaults to website and twitter:card defaults to summary_large_image.
 - Custom meta tags that set og:title, og:description, og:url, og:type, og:site_name, og:locale, og:image:alt, twitter:card, twitter:site, twitter:creator, twitter:title or twitter:description. og:type must be an Open Graph type such as website or article, and og:image:alt is added to each image. Tags whose names do not start with og: or twitter: are added as plain meta name tags. Other og: and twitter: names are not served.
-- Images: a generated gradient placeholder (600×315, 1200×630, 1920×1080 or a custom width and height) or your own image URL fetched through a proxy. Each image can have its own load delay. Generated images also get og:image:type, plus og:image:width and og:image:height when the size is a preset or a custom width and height in whole pixels from 100 to 2000.
+- Images: a generated gradient placeholder (600×315, 1200×630, 1920×1080 or a custom width and height) or your own image URL fetched through a proxy. Each image can have its own load delay. A test URL serves up to 10 images. Generated images also get og:image:type, plus og:image:width and og:image:height when the size is a preset or a custom width and height in whole pixels from 100 to 2000.
 - A page load delay that makes the page's meta tags arrive late.
 
 The form's sliders set each delay from 0 to 10 seconds in half-second steps.
@@ -29,7 +29,7 @@ Choosing a test case moves the test URL to /case/<case> and serves the form's ta
 - client-js: the HTML has no title or meta tags; an inline script at the end of <body> adds them when a browser runs it.
 - error-status: the full tag set with a 404 or 500 status (status=404 or 500).
 
-Any test URL can start with 1 to 5 redirects (redirects=1 to 5, redirect_status=301 or 302). Each Location is a path on OG Simulator itself, never a URL from the query string. /case/normal with redirects=1 to 5 ends on the normal test page. The image type can also be a broken image that answers 404, or one that sends PNG bytes with Content-Type text/html. Unknown cases or values answer 400, and every response is under 1 MB.
+Any test URL can start with 1 to 5 redirects (redirects=1 to 5, redirect_status=301 or 302). Each Location is a path on OG Simulator itself, never a URL from the query string. /case/normal with redirects=1 to 5 ends on the normal test page. The image type can also be a broken image that answers 404, or one that sends PNG bytes with Content-Type text/html. Unknown cases or values answer 400. Every response is at most 1 MiB; a test URL that would make a bigger page answers 414 with a plain-text reason instead.
 
 Example: https://og-simulator.vercel.app/case/late-tags?title=Hello&prefix_kb=256&redirects=2 redirects twice, then serves og:title "Hello" after 256 KiB of padding.
 

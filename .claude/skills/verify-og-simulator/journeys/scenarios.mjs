@@ -312,6 +312,81 @@ for (const [path, why] of [
   check(`400 for ${why}`, res.status === 400 && /^text\/plain/.test(res.headers['content-type'] ?? '') && !res.headers.location, `${res.status}`)
 }
 
+// ---- Size: any URL up to 14 KB gets at most 1 MiB, or a 414 ---------------
+//
+// Adversarial form input (security review F1): many images, a long
+// og:image:alt repeated on each, and raw " and < that escape to six bytes.
+// Paths go out byte for byte (rawPath), not through new URL, which would
+// percent-encode " and < and hide the worst case.
+
+/** Like raw(), but sends the path exactly as given. */
+function rawPath(path) {
+  const url = new URL(base)
+  const client = url.protocol === 'https:' ? https : http
+  return new Promise((resolve, reject) => {
+    const req = client.get({ hostname: url.hostname, port: url.port, path, headers: HEADERS }, (res) => {
+      const chunks = []
+      res.on('data', (chunk) => chunks.push(chunk))
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }))
+    })
+    req.on('error', reject)
+    req.setTimeout(20000, () => req.destroy(new Error('timeout')))
+  })
+}
+
+{
+  const URL_LIMIT = 14 * 1024 // Vercel rejects longer URLs (URL_TOO_LONG).
+  const fill = (prefix, unit, suffix) => prefix + unit.repeat(Math.floor((13900 - prefix.length - suffix.length) / unit.length)) + suffix
+  const ALT = '&meta_tag_name=og%3Aimage%3Aalt&meta_tag_value='
+  const images = (n) => '&image_type=generate'.repeat(n)
+  const probes = [
+    // The review's reproducer: 2,270 encoded quotes as the alt, 350 images.
+    ['many images + long alt', (path) => `${path}${ALT}${'%22'.repeat(2270)}${images(350)}`],
+    // The review's image-count reproducer: 1,000+ images, no alt.
+    ['many images alone', (path) => fill(path, '&image_size=x', '')],
+    // Ten images (the cap) and the rest of the URL as raw quotes in the alt.
+    ['10 images + raw-quote alt', (path) => fill(`${path}${images(10)}${ALT}`, '"', '')],
+    ['10 images + raw-< alt', (path) => fill(`${path}${images(10)}${ALT}`, '<', '')],
+  ]
+  const targets = [
+    '/case/late-tags?prefix_kb=512&in=head',
+    '/case/late-tags?prefix_kb=512&in=body',
+    '/case/client-js?',
+    '/case/error-status?status=500',
+    '/case/charset?declared=header',
+    '/case/missing-tags?serve=html',
+    '/case/relative-image?relative=path',
+  ]
+  const outcomes = {}
+  for (const [probe, build] of probes) {
+    for (const target of targets) {
+      const path = build(target)
+      const name = `size: ${target.split('?')[0].slice(6)} ${target.split('?')[1] || ''} with ${probe} (${path.length} B URL)`
+      const res = await rawPath(path)
+      const again = await rawPath(path)
+      const length = Number(res.headers['content-length'])
+      const ok = path.length <= URL_LIMIT && res.body.length <= MAX_BYTES && length === res.body.length &&
+        (res.status === 414 ? /^text\/plain/.test(res.headers['content-type'] ?? '') && /1 MiB/.test(res.body.toString()) : res.status < 400 || target.includes('error-status'))
+      check(name, ok && again.status === res.status && again.body.equals(res.body), `${res.status}, ${res.body.length.toLocaleString('en-US')} bytes, same on a second fetch: ${again.body.equals(res.body)}`)
+      outcomes[res.status] = (outcomes[res.status] ?? 0) + 1
+    }
+  }
+  console.log(`size probes by status: ${show(outcomes)}`)
+
+  // The cap is in the shared tag builder: 10 og:image tags at most, on /case/* and on /.
+  const many = fill('/case/error-status?status=404', '&image_size=x', '')
+  const res = await rawPath(many)
+  const count = (res.body.toString().match(/<meta property="og:image" /g) ?? []).length
+  check('image cap: a case page serves at most 10 og:image tags', count === 10, `${count} og:image tags`)
+  const normal = await rawPath(fill('/?', '&image_size=x', ''))
+  const normalCount = (normal.body.toString().match(/<meta property="og:image" /g) ?? []).length
+  check('image cap: the normal page serves at most 10 og:image tags', normal.status === 200 && normalCount === 10, `${normal.status}, ${normalCount} og:image tags, ${normal.body.length.toLocaleString('en-US')} bytes`)
+
+  // The 414 is the same response the form's Served Response panel prints.
+  const over = await rawPath(fill(`/case/late-tags?prefix_kb=512${images(10)}${ALT}`, '"', ''))
+  check('oversize page: 414 with no tags and no padding', over.status === 414 && !/og:|<script/.test(over.body.toString()), `${over.status} ${over.body.toString().trim()}`)
+}
+
 // ---- The rewrite: /case/<slug> is served by /api/case/<slug> -------------
 
 {

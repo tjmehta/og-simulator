@@ -26,7 +26,7 @@ import {
   type RedirectStatus,
 } from '@/lib/test-cases'
 import { CaseOwnedRow, ExpectedResultCard, TestCaseFields, type TestCaseChoice } from './test-case-panels'
-import { buildServedTags, isServedTagName, OG_TYPES, parseImageParams, servedTagsToHtml, type BrokenImageType } from '@/lib/og-tags'
+import { buildServedTags, isServedTagName, MAX_IMAGES, OG_TYPES, parseImageParams, servedTagsToHtml, type BrokenImageType } from '@/lib/og-tags'
 
 interface ImageConfig {
   id: string
@@ -274,7 +274,9 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
   }, [title, description, delay, images, metaTags, testCase, variant, redirects, redirectStatus])
 
   // Image management functions
+  const atImageLimit = images.length >= MAX_IMAGES
   const addImage = () => {
+    if (atImageLimit) return
     const newImage: ImageConfig = {
       id: `img-${Date.now()}`,
       type: 'generate',
@@ -387,11 +389,24 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
                 <CaseOwnedRow name="og:image" note={testCase === 'relative-image' ? 'set by the test case' : 'not served by the test case'} />
               ) : (
               <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <Label className="text-base font-medium">Images ({images.length})</Label>
-                  <Button onClick={addImage} size="sm" variant="outline">
-                    ➕ Add Image
-                  </Button>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-base font-medium">Images ({images.length})</Label>
+                    <Button
+                      onClick={addImage}
+                      size="sm"
+                      variant="outline"
+                      disabled={atImageLimit}
+                      aria-describedby={atImageLimit ? 'image-limit-note' : undefined}
+                    >
+                      ➕ Add Image
+                    </Button>
+                  </div>
+                  {atImageLimit && (
+                    <p id="image-limit-note" className="text-xs text-gray-500 dark:text-gray-400 text-pretty">
+                      A test URL serves up to {MAX_IMAGES} images.
+                    </p>
+                  )}
                 </div>
 
                 {images.length === 0 && (

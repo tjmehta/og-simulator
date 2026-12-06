@@ -3,12 +3,16 @@
 // response this module builds, and the form's HTML panel and "What a correct
 // fetcher gets" rows print the same response, so the two cannot differ.
 //
-// Every response is deterministic (same URL, same bytes) and under 1 MB.
+// Every response is deterministic (same URL, same bytes) and at most
+// MAX_CASE_BYTES. buildCaseResponse measures the encoded body, and a test URL
+// that asks for more gets a 414 instead of the page.
 // Redirect Location headers are path-only and built from the slug allow-list,
 // never from a parameter value, so a hop cannot leave this origin.
 import { buildServedTags, DEFAULT_TITLE, servedTagsToHtml, type ServedTag } from './og-tags'
 
 export const MAX_REDIRECTS = 5
+/** The largest body a case page serves: 1 MiB. */
+export const MAX_CASE_BYTES = 1024 * 1024
 export const REDIRECT_STATUSES = ['301', '302'] as const
 export type RedirectStatus = (typeof REDIRECT_STATUSES)[number]
 export const DEFAULT_REDIRECT_STATUS: RedirectStatus = '301'
@@ -165,9 +169,20 @@ export function parseCaseRequest(slug: string, params: URLSearchParams): CaseReq
   return { slug, redirects, redirectStatus: statusValue as RedirectStatus, variant, form }
 }
 
+// The form's parameters with repeated keys grouped, each key at its first
+// position and its values in order. The route sees its query this way (Next
+// groups repeated keys in req.url), so the form's panel and the served
+// Location and editor link use the same order. Values keep their order within
+// each key, so the parallel image and meta tag arrays still line up.
+function groupedForm(form: URLSearchParams): URLSearchParams {
+  const params = new URLSearchParams()
+  for (const key of new Set(form.keys())) for (const value of form.getAll(key)) params.append(key, value)
+  return params
+}
+
 /** The query string a case request carries, in a stable order. */
 function caseQuery(request: CaseRequest, redirects: number): string {
-  const params = new URLSearchParams(request.form)
+  const params = groupedForm(request.form)
   for (const [param, value] of Object.entries(request.variant)) params.set(param, value)
   if (redirects > 0) {
     params.set('redirects', String(redirects))
@@ -179,7 +194,7 @@ function caseQuery(request: CaseRequest, redirects: number): string {
 /** The path and query of a case request with the given number of hops left. */
 export function casePath(request: CaseRequest, redirects = request.redirects): string {
   if (request.slug === NORMAL_SLUG && redirects === 0) {
-    const query = request.form.toString()
+    const query = groupedForm(request.form).toString()
     return query ? `/?${query}` : '/'
   }
   const query = caseQuery(request, redirects)
@@ -188,7 +203,7 @@ export function casePath(request: CaseRequest, redirects = request.redirects): s
 
 /** The editor URL that loads this case into the form. */
 export function editorPath(request: CaseRequest): string {
-  const params = new URLSearchParams(request.form)
+  const params = groupedForm(request.form)
   if (request.slug !== NORMAL_SLUG) params.set('case', request.slug)
   for (const [param, value] of Object.entries(request.variant)) params.set(param, value)
   if (request.redirects > 0) {
@@ -249,6 +264,7 @@ export type CaseResponse =
       /** Byte offset where the padding starts and its length, for late-tags. */
       padding?: { start: number; length: number }
     }
+  | { kind: 'too-large'; status: 414; bytes: number; headers: [string, string][]; text: string; body: Uint8Array }
 
 const NO_STORE = 'no-store, no-transform'
 
@@ -388,6 +404,7 @@ export function buildCaseResponse(request: CaseRequest, baseUrl: string): CaseRe
   const htmlBody = `${before}${paddingHtml}${paddingHtml ? '\n' : ''}${head}</head>\n<body>\n${bodyStart}${pageBody(request)}${bodyEnd}</body>\n</html>\n`
   const html = encoding === 'windows-1252' ? toWindows1252Text(htmlBody) : htmlBody
   const body = encoding === 'windows-1252' ? encodeWindows1252(html) : new TextEncoder().encode(html)
+  if (body.length > MAX_CASE_BYTES) return tooLarge(body.length)
 
   return {
     kind: 'page',
@@ -405,13 +422,37 @@ export function buildCaseResponse(request: CaseRequest, baseUrl: string): CaseRe
   }
 }
 
-const STATUS_TEXT: Record<number, string> = { 200: 'OK', 301: 'Moved Permanently', 302: 'Found', 404: 'Not Found', 500: 'Internal Server Error' }
+// The page a test URL asks for is over MAX_CASE_BYTES. The status and text
+// depend only on the size, so the same URL always gets the same bytes.
+function tooLarge(bytes: number): CaseResponse {
+  const text =
+    `This test URL asks for a ${bytes.toLocaleString('en-US')}-byte page. ` +
+    `Test case pages are limited to ${MAX_CASE_BYTES.toLocaleString('en-US')} bytes (1 MiB). ` +
+    'Use fewer images, shorter tag values or less padding.\n'
+  const body = new TextEncoder().encode(text)
+  return {
+    kind: 'too-large',
+    status: 414,
+    bytes,
+    text,
+    body,
+    headers: [
+      ['Content-Type', 'text/plain; charset=utf-8'],
+      ['Content-Length', String(body.length)],
+      ['Cache-Control', NO_STORE],
+      ['X-Content-Type-Options', 'nosniff'],
+    ],
+  }
+}
+
+const STATUS_TEXT: Record<number, string> = { 200: 'OK', 301: 'Moved Permanently', 302: 'Found', 404: 'Not Found', 414: 'URI Too Long', 500: 'Internal Server Error' }
 
 /** The response as the HTML panel prints it, with padding collapsed. */
 export function caseResponseToText(response: CaseResponse): string {
   const statusLine = `HTTP/1.1 ${response.status} ${STATUS_TEXT[response.status] ?? ''}`.trim()
   const headers = response.headers.map(([name, value]) => `${name}: ${value}`).join('\n')
   if (response.kind === 'redirect') return `${statusLine}\n${headers}\n`
+  if (response.kind === 'too-large') return `${statusLine}\n${headers}\n\n${response.text}`
   let html = response.html
   if (response.padding) {
     const { start, length } = response.padding
@@ -457,6 +498,14 @@ export function expectedResult(request: CaseRequest, baseUrl: string): { card: E
 
   const response = buildCaseResponse(final, baseUrl)
   const contentType = response.headers.find(([name]) => name === 'Content-Type')?.[1] ?? ''
+  if (response.kind === 'too-large') {
+    rows.push({
+      label: 'Page',
+      value: `${response.status} ${contentType}`,
+      note: `The page would be ${response.bytes.toLocaleString('en-US')} bytes, over the 1 MiB limit. Use fewer images, shorter tag values or less padding.`,
+    })
+    return { card: BARE_LINK, rows }
+  }
   rows.push({ label: 'Page', value: `${response.status} ${contentType}`, note: '' })
 
   switch (request.slug) {

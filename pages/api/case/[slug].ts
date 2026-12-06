@@ -42,5 +42,5 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   for (const [name, value] of response.headers) res.setHeader(name, value)
   res.statusCode = response.status
-  res.end(response.kind === 'page' && req.method === 'GET' ? Buffer.from(response.body) : undefined)
+  res.end(response.kind !== 'redirect' && req.method === 'GET' ? Buffer.from(response.body) : undefined)
 }
