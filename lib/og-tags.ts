@@ -50,17 +50,21 @@ export const OG_TYPES = [
   'video.other',
 ] as const
 
-const GENERATED_SIZES: Record<string, [number, number]> = {
-  small: [600, 315],
-  medium: [1200, 630],
-  large: [1920, 1080],
-}
+// A Map, like the generator's presets: a size such as "constructor" must not
+// match anything inherited from Object.prototype.
+const GENERATED_SIZES = new Map<string, [number, number]>([
+  ['small', [600, 315]],
+  ['medium', [1200, 630]],
+  ['large', [1920, 1080]],
+])
 const DEFAULT_GENERATED_SIZE: [number, number] = [1200, 630]
 
 export function isServedTagName(name: string): boolean {
   if (name.startsWith('og:')) return (SERVED_OG_TAGS as readonly string[]).includes(name)
   if (name.startsWith('twitter:')) return (SERVED_TWITTER_TAGS as readonly string[]).includes(name)
-  return name.length > 0
+  // Next merges metadata.other with Object.assign, which turns a __proto__ key
+  // into a prototype instead of a tag, so that name is never served.
+  return name.length > 0 && name !== '__proto__'
 }
 
 type ImageTag = { url: string; width?: number; height?: number; type?: string; alt?: string }
@@ -128,7 +132,7 @@ function buildImages(params: URLSearchParams, baseUrl: string, alt: string | und
     let dimensions: [number | undefined, number | undefined]
     if (size && size !== 'custom') {
       query.set('size', size)
-      dimensions = GENERATED_SIZES[size] ?? DEFAULT_GENERATED_SIZE
+      dimensions = GENERATED_SIZES.get(size) ?? DEFAULT_GENERATED_SIZE
     } else {
       if (width) query.set('width', width)
       if (height) query.set('height', height)
@@ -186,7 +190,7 @@ export function buildServedTags(params: URLSearchParams, baseUrl: string): Serve
   tags.push({ kind: 'title', content: ogTitle })
   name('description', ogDescription)
   for (const [key, value] of custom) {
-    if (!key.startsWith('og:') && !key.startsWith('twitter:')) name(key, value)
+    if (!key.startsWith('og:') && !key.startsWith('twitter:') && isServedTagName(key)) name(key, value)
   }
 
   property('og:title', ogTitle)

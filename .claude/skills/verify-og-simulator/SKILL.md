@@ -14,7 +14,7 @@ Two stdlib-only Python journeys live in `journeys/`:
   stub servers for the HTML, SVG, oversize, slow and redirect cases.
 - `crawlers.py` is the TJS-5714 crawler matrix: 8 user agents against `/`, a
   test URL and `/llms.txt`, plus robots and sitemap.
-- `tags.mjs` (Node, with Chrome and an out-of-repo playwright-core) checks that the tag panel prints exactly the tags each test URL serves: `node .claude/skills/verify-og-simulator/journeys/tags.mjs http://127.0.0.1:3460`.
+- `tags.mjs` (Node, with Chrome and an out-of-repo playwright-core) checks that the tag panel prints exactly the tags each test URL serves, for fixed rows, a form-driven edit and a seeded fuzz pass over random test URLs: `node .claude/skills/verify-og-simulator/journeys/tags.mjs http://127.0.0.1:3460`. `FUZZ_SEED` and `FUZZ_COUNT` (default 6961 and 40) replay or widen the fuzz pass.
 
 All exit 0 only on `ALL PASS`.
 

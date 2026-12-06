@@ -112,12 +112,16 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
     const siteNameTag = metaTags.find(tag => tag.name === 'og:site_name')
     if (siteNameTag?.value) params.set('site_name', siteNameTag.value)
 
-    // Add image parameters using arrays
+    // Image parameters are parallel arrays read by position, so every image
+    // writes all six, keeping each image's values at its own index.
     images.forEach((image) => {
       if (image.type === 'external' && image.url) {
         params.append('image', image.url)
         params.append('image_type', 'external')
         params.append('image_delay', image.delay.toString())
+        params.append('image_size', '')
+        params.append('image_width', '')
+        params.append('image_height', '')
       } else if (image.type === 'generate') {
         params.append('image', '') // Empty for generated images
         params.append('image_type', 'generate')
@@ -160,8 +164,9 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
 
     // Compare current URL params with new params (order-independent)
     const currentParams = new URLSearchParams(window.location.search)
-    const currentParamsObject: { [key: string]: string[] } = {}
-    const newParamsObject: { [key: string]: string[] } = {}
+    // No prototype, so a parameter named __proto__ or toString is an ordinary key.
+    const currentParamsObject: { [key: string]: string[] } = Object.create(null)
+    const newParamsObject: { [key: string]: string[] } = Object.create(null)
 
     // Build current params object
     for (const [key, value] of currentParams.entries()) {
@@ -514,7 +519,9 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
                             />
                             {tag.name && tag.name !== 'custom' && tag.value && !isServedTagName(tag.name) && (
                               <p className="text-xs text-amber-700 dark:text-amber-400 text-pretty">
-                                Not served. OG Simulator serves only the og: and twitter: tags listed in the FAQ.
+                                {tag.name.startsWith('og:') || tag.name.startsWith('twitter:')
+                                  ? 'Not served. OG Simulator serves only the og: and twitter: tags listed in the FAQ.'
+                                  : 'Not served. Next.js cannot render a meta tag with this name.'}
                               </p>
                             )}
                             {tag.name === 'og:type' && tag.value && !(OG_TYPES as readonly string[]).includes(tag.value) && (

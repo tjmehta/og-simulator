@@ -37,9 +37,13 @@ const BYPASS = process.env.VERCEL_PROTECTION_BYPASS || ''
 // Tags the layout and Next add to every page, whatever the test URL says.
 const SITE_TAGS = new Set(['charset', 'viewport', 'next-size-adjust', 'google-site-verification'])
 
-// [name, query string, check the console?]. External-image rows check tags
-// only: whether a third-party image loads depends on the network and on the
-// proxy's rules, not on the tag builder.
+// [name, query string, check the console?, lines the served <head> must
+// have]. External-image rows check tags only: whether a third-party image
+// loads depends on the network and on the proxy's rules, not on the tag
+// builder. After the rows, a form-driven step and a seeded fuzz pass check the
+// same properties for form edits and for random test URLs.
+const PICSUM = 'https%3A%2F%2Fpicsum.photos%2F800%2F400'
+const SMALL = ['property og:image:width = 600', 'property og:image:height = 315']
 const SETS = [
   ['generated-small', 'title=Small+card&description=Generated+600x315&image=&image_type=generate&image_delay=0&image_size=small&image_width=&image_height=&meta_tag_name=og%3Asite_name&meta_tag_value=Test+Site&site_name=Test+Site', true],
   ['generated-medium-delay', 'title=Medium&description=Generated+1200x630+after+1.5s&delay=0.5&image=&image_type=generate&image_delay=1.5&image_size=medium&image_width=&image_height=', true],
@@ -63,6 +67,22 @@ const SETS = [
   // Whether the image itself loads depends on the generator, so tags only.
   ['generated-decimal', 'title=W&image=&image_type=generate&image_delay=0&image_size=&image_width=800.5&image_height=400', false],
   ['generated-out-of-range', 'title=Big&image=&image_type=generate&image_delay=0&image_size=&image_width=5000&image_height=400', false],
+  // A generated image after an external one, with the six image arrays lined
+  // up as the form now writes them: the second image keeps its own size.
+  ['ext-then-small-aligned', `title=E&image=${PICSUM}&image=&image_type=external&image_type=generate&image_delay=0&image_delay=0&image_size=&image_size=small&image_width=&image_width=&image_height=&image_height=`, false, SMALL],
+  ['ext-then-custom-aligned', `title=E&image=${PICSUM}&image=&image_type=external&image_type=generate&image_delay=0&image_delay=0&image_size=&image_size=&image_width=&image_width=800&image_height=&image_height=400`, false, ['property og:image:width = 800', 'property og:image:height = 400']],
+  // The earlier form wrote these arrays out of line. Such URLs keep serving
+  // what they served: here the generated image reads index 0's empty size.
+  ['ext-then-small-out-of-line', `title=E&image=${PICSUM}&image_type=external&image_delay=0&image=&image_type=generate&image_delay=0&image_size=small&image_width=&image_height=`, false, ['property og:image:width = 1200', 'property og:image:height = 630']],
+  // Names on Object.prototype are ordinary values. The generator draws an
+  // unknown size at its 1200x630 default, and the tags say so.
+  ['size-constructor', 'title=P&image_size=constructor', true, ['property og:image:width = 1200', 'property og:image:height = 630']],
+  ['size-__proto__', 'title=P&image_size=__proto__', true, ['property og:image:width = 1200', 'property og:image:height = 630']],
+  ['size-toString', 'title=P&image_size=toString', true, ['property og:image:width = 1200', 'property og:image:height = 630']],
+  // Unknown parameters with those names are ignored, not a client crash.
+  ['param-__proto__', 'title=P&__proto__=1&toString=1', true],
+  // Next cannot render a tag named __proto__, so neither side shows it.
+  ['proto-name', 'title=P&meta_tag_name=__proto__&meta_tag_value=v&meta_tag_name=constructor&meta_tag_value=c', true, ['name constructor = c']],
 ]
 
 const ENTITIES = { amp: '&', quot: '"', lt: '<', gt: '>', apos: "'" }
@@ -126,6 +146,11 @@ if (BYPASS) {
   await page.close()
 }
 
+async function readPanel(page) {
+  const panel = page.locator('xpath=//*[contains(text(),"HTML OG Tags Preview")]/ancestor::*[.//pre][1]//pre')
+  return (await panel.count()) === 1 ? panel.innerText() : ''
+}
+
 async function openPage(url) {
   const page = await context.newPage()
   const errors = []
@@ -135,13 +160,18 @@ async function openPage(url) {
   return { page, errors, status: response?.status() }
 }
 
-for (const [name, query, checkConsole] of SETS) {
-  const url = `${base}/?${query}`
+// Ignored by the fuzz pass, whose random sizes and URLs the generator and
+// proxy may reject: a failed image load is not a tag or hydration problem.
+const RESOURCE_ERROR = /^Failed to load resource/
+
+// Opens one test URL and checks that the panel equals its served <head>, that
+// the address the page rewrites to serves the same tags, and (optionally) the
+// console and some required served lines. Returns the problems found.
+async function checkUrl(url, { checkConsole, required = [], ignoreErrors } = {}) {
   const served = await servedHead(url)
   const expected = tagLines(served.head)
   const { page, errors, status } = await openPage(url)
-  const panel = page.locator('xpath=//*[contains(text(),"HTML OG Tags Preview")]/ancestor::*[.//pre][1]//pre')
-  const panelText = (await panel.count()) === 1 ? await panel.innerText() : ''
+  const panelText = await readPanel(page)
   // The page rewrites the address bar to the form's test URL; that URL must
   // serve the same tags as the one we opened.
   const rewritten = await page.evaluate(() => location.href)
@@ -158,10 +188,114 @@ for (const [name, query, checkConsole] of SETS) {
   if (lines.length) problems.push(`  panel differs from served <head> on ${lines.length} line(s):`, ...lines)
   const rewriteLines = diff(expected, rewrittenLines)
   if (rewriteLines.length) problems.push(`  rewritten address serves different tags on ${rewriteLines.length} line(s):`, ...rewriteLines.map((line) => line.replace('panel: ', 'rewrite:')))
-  if (checkConsole && errors.length) problems.push(`  console errors: ${JSON.stringify(errors)}`)
+  const missing = required.filter((line) => !expected.includes(line))
+  if (missing.length) problems.push(`  served <head> lacks: ${JSON.stringify(missing)}`)
+  const counted = ignoreErrors ? errors.filter((error) => !ignoreErrors.test(error)) : errors
+  if (checkConsole && counted.length) problems.push(`  console errors: ${JSON.stringify(counted)}`)
+  return { problems, tags: expected.length, errors: counted.length }
+}
+
+function report(name, { problems, tags, errors }, checkConsole) {
   failures += problems.length ? 1 : 0
-  console.log(`${problems.length ? 'FAIL' : 'PASS'} ${name} (${expected.length} served tags${checkConsole ? `, ${errors.length} console errors` : ''})`)
+  console.log(`${problems.length ? 'FAIL' : 'PASS'} ${name} (${tags} served tags${checkConsole ? `, ${errors} console errors` : ''})`)
   for (const problem of problems) console.log(problem)
+}
+
+for (const [name, query, checkConsole, required] of SETS) {
+  report(name, await checkUrl(`${base}/?${query}`, { checkConsole, required }), checkConsole)
+}
+
+// Form-driven: add two images, make the first an external URL and the second
+// Small. The Test URL the form shows must serve 600x315, and the panel must
+// print exactly what that URL serves.
+{
+  const problems = []
+  const { page } = await openPage(`${base}/?title=F`)
+  const addImage = page.getByRole('button', { name: /Add Image/ })
+  await addImage.click()
+  await addImage.click()
+  await page.getByRole('combobox').filter({ hasText: 'Generate Placeholder' }).first().click()
+  await page.getByRole('option', { name: /External URL/ }).click()
+  await page.getByPlaceholder('https://example.com/image.jpg').fill('https://picsum.photos/800/400')
+  await page.getByRole('combobox').filter({ hasText: 'Choose preset or custom dimensions' }).click()
+  await page.getByRole('option', { name: /Small \(600×315\)/ }).click()
+  const testUrl = (await page.locator('xpath=//label[normalize-space()="Test URL:"]/../following-sibling::div[1]').innerText()).trim()
+  const panelText = await readPanel(page)
+  await page.close()
+  // Fetched from the base URL, so a bypass secret goes nowhere else.
+  const served = await servedHead(`${base}/?${testUrl.split('?')[1] ?? ''}`)
+  const expected = tagLines(served.head)
+  if (served.status !== 200) problems.push(`  served status ${served.status}`)
+  const missing = SMALL.filter((line) => !expected.includes(line))
+  if (missing.length) problems.push(`  the Test URL's served <head> lacks: ${JSON.stringify(missing)}`, `  Test URL: ${testUrl}`)
+  const lines = diff(expected, tagLines(panelText))
+  if (lines.length) problems.push(`  panel differs from the Test URL's served <head> on ${lines.length} line(s):`, ...lines)
+  report('form-external-then-small', { problems, tags: expected.length, errors: 0 }, false)
+}
+
+// Fuzz: random test URLs over every parameter the simulator reads, with image
+// arrays both lined up and of independent lengths. Each must pass checkUrl:
+// served with HTTP 200, the panel equals the served <head>, and loading the
+// URL into the form and writing it back out (the rewritten address) serves
+// the same tags. Seeded so a failure replays; FUZZ_SEED and FUZZ_COUNT
+// override the defaults.
+{
+  const seed = Number(process.env.FUZZ_SEED ?? 6961)
+  const count = Number(process.env.FUZZ_COUNT ?? 40)
+  let state = seed >>> 0
+  const random = () => {
+    // mulberry32
+    state = (state + 0x6d2b79f5) >>> 0
+    let t = Math.imul(state ^ (state >>> 15), 1 | state)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  const pick = (list) => list[Math.floor(random() * list.length)]
+  const upTo = (max) => Math.floor(random() * (max + 1))
+  const SINGLE = {
+    title: [undefined, '', 'T', 'A "q" & <b>'],
+    description: [undefined, '', 'D'],
+    delay: [undefined, '0', 'abc', '0.2'],
+    site_name: [undefined, '', 'S'],
+    url: [undefined, '', 'https://example.com/u', './x'],
+  }
+  const NAMES = ['og:title', 'og:description', 'og:url', 'og:site_name', 'og:locale', 'og:type', 'og:image', 'og:image:alt', 'og:foo',
+    'twitter:card', 'twitter:site', 'twitter:creator', 'twitter:title', 'twitter:description', 'twitter:image',
+    'author', 'article:author', 'description', 'keywords', '__proto__', 'constructor', 'a"b<c>', '']
+  const VALUES = ['v', 'Q "q" & <b>', 'article', 'foo', 'https://example.com/p', './rel', 'en_US', 'summary', '@x', '']
+  const IMAGE = {
+    image: ['', '', 'https://picsum.photos/200/100'],
+    image_type: ['generate', 'external', '', 'bogus'],
+    image_delay: ['0', '', 'abc', '0.3', '-1'],
+    image_size: ['', '', 'small', 'medium', 'large', 'custom', 'huge', 'constructor', '__proto__'],
+    image_width: ['', '', '800', '0800', '99', '2001', '800.5', 'abc'],
+    image_height: ['', '', '400', '630', '100', '2000', '1e3'],
+  }
+  const failed = []
+  for (let n = 0; n < count; n++) {
+    const params = new URLSearchParams()
+    for (const [key, values] of Object.entries(SINGLE)) {
+      const value = pick(values)
+      if (value !== undefined) params.append(key, value)
+    }
+    for (let i = upTo(3); i > 0; i--) {
+      params.append('meta_tag_name', pick(NAMES))
+      params.append('meta_tag_value', pick(VALUES))
+    }
+    if (random() < 0.2) params.append(pick(['meta_tag_name', 'meta_tag_value']), pick(VALUES))
+    if (random() < 0.5) {
+      // Lined up, as the form writes them.
+      for (let i = upTo(3); i > 0; i--) for (const [key, values] of Object.entries(IMAGE)) params.append(key, pick(values))
+    } else {
+      for (const [key, values] of Object.entries(IMAGE)) for (let i = upTo(3); i > 0; i--) params.append(key, pick(values))
+    }
+    const query = params.toString()
+    const result = await checkUrl(`${base}/?${query}`, { checkConsole: true, ignoreErrors: RESOURCE_ERROR })
+    if (result.problems.length) failed.push([query, result])
+  }
+  for (const [query, result] of failed) report(`fuzz /?${query}`, result, true)
+  if (!failed.length) console.log(`PASS fuzz: ${count} random test URLs (seed ${seed})`)
+  else console.log(`FAIL fuzz: ${failed.length} of ${count} random test URLs (seed ${seed})`)
 }
 
 // A bare visit: no console errors.
