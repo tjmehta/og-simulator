@@ -17,7 +17,7 @@ import {
 
 export type TestCaseChoice = CaseSlug | 'normal'
 
-/** Monospace text that wraps after punctuation, never inside a word. */
+/** Monospace text that wraps after punctuation; a token too long for its column also needs overflow-wrap:anywhere on the parent. */
 export function Breakable({ text }: { text: string }) {
   const parts = text.split(/(?<=[/?&=.,:;_+%-])/)
   return (
@@ -71,12 +71,12 @@ export function TestCaseFields(props: FieldsProps) {
 
       {variants.map((variant) => (
         <div key={variant.param} className="space-y-2">
-          <Label htmlFor={`${id}-${variant.param}`}>{variant.label}</Label>
+          <Label htmlFor={`${id}-variant-${variant.param}`}>{variant.label}</Label>
           <Select
             value={props.variant[variant.param] ?? variant.options[0].value}
             onValueChange={(value) => props.onVariantChange(variant.param, value)}
           >
-            <SelectTrigger id={`${id}-${variant.param}`} className="w-full" data-testid={`variant-${variant.param}`}>
+            <SelectTrigger id={`${id}-variant-${variant.param}`} className="w-full" data-testid={`variant-${variant.param}`}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -116,9 +116,9 @@ export function TestCaseFields(props: FieldsProps) {
         </fieldset>
         {props.redirects > 0 && (
           <div className="space-y-2">
-            <Label htmlFor={`${id}-status`}>Status</Label>
+            <Label htmlFor={`${id}-redirect-status`}>Redirect status</Label>
             <Select value={props.redirectStatus} onValueChange={(value) => props.onRedirectStatusChange(value as RedirectStatus)}>
-              <SelectTrigger id={`${id}-status`} className="w-32" data-testid="redirect-status">
+              <SelectTrigger id={`${id}-redirect-status`} className="w-32" data-testid="redirect-status">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -168,8 +168,8 @@ export function ExpectedResultCard({ card, rows, testUrl }: { card: ExpectedCard
             )}
             <div>
               {card.siteName && <div className="font-semibold text-blue-600 dark:text-blue-400 text-sm mb-1">{card.siteName}</div>}
-              {card.title && <p className="font-bold text-lg text-gray-900 dark:text-white line-clamp-2">{card.title}</p>}
-              {card.description && <p className="text-gray-600 dark:text-gray-300 text-sm mt-1 line-clamp-2">{card.description}</p>}
+              {card.title && <p className="font-bold text-lg text-gray-900 dark:text-white line-clamp-2 [overflow-wrap:anywhere]">{card.title}</p>}
+              {card.description && <p className="text-gray-600 dark:text-gray-300 text-sm mt-1 line-clamp-2 [overflow-wrap:anywhere]">{card.description}</p>}
             </div>
           </div>
         ) : (
@@ -186,10 +186,10 @@ export function ExpectedResultCard({ card, rows, testUrl }: { card: ExpectedCard
             <div key={row.label} className="grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] gap-x-3 px-3 py-2.5">
               <dt className="text-gray-600 dark:text-gray-400">{row.label}</dt>
               <dd className="space-y-1 min-w-0">
-                <div className="font-mono text-gray-900 dark:text-gray-100">
+                <div className="font-mono text-gray-900 dark:text-gray-100 [overflow-wrap:anywhere]">
                   <Breakable text={row.value} />
                 </div>
-                <div className="text-xs text-gray-600 dark:text-gray-400 text-pretty">{row.note}</div>
+                <div className="text-xs text-gray-600 dark:text-gray-400 text-pretty [overflow-wrap:anywhere]">{row.note}</div>
               </dd>
             </div>
           ))}

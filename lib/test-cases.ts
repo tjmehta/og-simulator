@@ -97,7 +97,7 @@ export const CASES = {
     variants: [
       {
         param: 'status',
-        label: 'Status',
+        label: 'Page status',
         options: [
           { value: '404', label: '404 Not Found' },
           { value: '500', label: '500 Internal Server Error' },
