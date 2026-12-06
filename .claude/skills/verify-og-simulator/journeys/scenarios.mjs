@@ -53,6 +53,9 @@ const UA = 'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)'
 const BYPASS = process.env.VERCEL_PROTECTION_BYPASS || ''
 const HEADERS = { 'user-agent': UA, ...(BYPASS && { 'x-vercel-protection-bypass': BYPASS }) }
 const MAX_BYTES = 1024 * 1024
+// Case pages are asked for the way browsers and Node's fetch ask, so a CDN
+// that compresses them (and drops Content-Length) fails the checks below.
+const caseHeaders = (path) => (/^\/(api\/)?case\//.test(path) ? { ...HEADERS, 'accept-encoding': 'gzip, deflate, br' } : HEADERS)
 
 const F = 'title=Hello+Scenario&description=Scenario+description&meta_tag_name=og%3Asite_name&meta_tag_value=Scenario+Site&site_name=Scenario+Site&image=&image_type=generate&image_delay=0&image_size=medium&image_width=&image_height='
 
@@ -67,7 +70,7 @@ function raw(path, extraHeaders = {}) {
   const url = new URL(base + path)
   const client = url.protocol === 'https:' ? https : http
   return new Promise((resolve, reject) => {
-    const req = client.get(url, { headers: { ...HEADERS, ...extraHeaders } }, (res) => {
+    const req = client.get(url, { headers: { ...caseHeaders(path), ...extraHeaders } }, (res) => {
       const chunks = []
       res.on('data', (chunk) => chunks.push(chunk))
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }))
@@ -102,7 +105,9 @@ const sameSitePath = (location) => typeof location === 'string' && /^\/(?![/\\])
 
 function assertPage(name, res, status) {
   check(`${name}: status ${status}`, res.status === status, `got ${res.status}`)
-  check(`${name}: under 1 MB, Content-Length matches the body`, res.body.length < MAX_BYTES && Number(res.headers['content-length']) === res.body.length, `${res.body.length} bytes, Content-Length ${res.headers['content-length']}`)
+  check(`${name}: under 1 MB, sent as is (Content-Encoding identity), Content-Length matches the body`,
+    res.body.length < MAX_BYTES && res.headers['content-encoding'] === 'identity' && Number(res.headers['content-length']) === res.body.length,
+    `${res.body.length} bytes, Content-Length ${res.headers['content-length']}, encoding ${res.headers['content-encoding'] ?? 'none'}`)
   check(`${name}: nosniff, no-store`, res.headers['x-content-type-options'] === 'nosniff' && /no-store/.test(res.headers['cache-control'] ?? ''))
 }
 
@@ -209,14 +214,14 @@ check('baseline: unfurl.js reads the normal page', baselineUnfurl.title === 'Hel
 {
   for (const kb of [16, 64, 256, 512]) {
     const path = `/case/late-tags?${F}&prefix_kb=${kb}&in=head`
-    const res = await raw(path, { 'accept-encoding': 'gzip, deflate, br' })
+    const res = await raw(path)
     assertPage(`prefix_kb=${kb}`, res, 200)
     const html = res.body.toString('utf8')
     const at = html.indexOf('<meta property="og:title"')
     const padStart = html.indexOf('<script>/*')
     const padEnd = html.indexOf('*/</script>') + '*/</script>'.length
     check(`prefix_kb=${kb}: exactly ${kb} KiB of padding before the tags, sent uncompressed`,
-      padEnd - padStart === kb * 1024 && at > kb * 1024 && !res.headers['content-encoding'], `padding ${padEnd - padStart}, og:title at ${at}, encoding ${res.headers['content-encoding'] ?? 'none'}`)
+      padEnd - padStart === kb * 1024 && at > kb * 1024 && res.headers['content-encoding'] === 'identity', `padding ${padEnd - padStart}, og:title at ${at}, encoding ${res.headers['content-encoding'] ?? 'none'}`)
   }
   const ranged = await raw(`/case/late-tags?${F}&prefix_kb=64`, { range: 'bytes=0-1023' })
   check('Range is ignored: 200 with the whole body', ranged.status === 200 && ranged.body.length > 64 * 1024, `${ranged.status} ${ranged.body.length}`)
@@ -324,7 +329,7 @@ function rawPath(path) {
   const url = new URL(base)
   const client = url.protocol === 'https:' ? https : http
   return new Promise((resolve, reject) => {
-    const req = client.get({ hostname: url.hostname, port: url.port, path, headers: HEADERS }, (res) => {
+    const req = client.get({ hostname: url.hostname, port: url.port, path, headers: caseHeaders(path) }, (res) => {
       const chunks = []
       res.on('data', (chunk) => chunks.push(chunk))
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }))
@@ -365,7 +370,7 @@ function rawPath(path) {
       const res = await rawPath(path)
       const again = await rawPath(path)
       const length = Number(res.headers['content-length'])
-      const ok = path.length <= URL_LIMIT && res.body.length <= MAX_BYTES && length === res.body.length &&
+      const ok = path.length <= URL_LIMIT && res.body.length <= MAX_BYTES && length === res.body.length && res.headers['content-encoding'] === 'identity' &&
         (res.status === 414 ? /^text\/plain/.test(res.headers['content-type'] ?? '') && /1 MiB/.test(res.body.toString()) : res.status < 400 || target.includes('error-status'))
       check(name, ok && again.status === res.status && again.body.equals(res.body), `${res.status}, ${res.body.length.toLocaleString('en-US')} bytes, same on a second fetch: ${again.body.equals(res.body)}`)
       outcomes[res.status] = (outcomes[res.status] ?? 0) + 1
@@ -419,7 +424,7 @@ function rawPath(path) {
   check('the static marker image wins over the rewrite', marker.status === 200 && marker.headers['content-type'] === 'image/png', `${marker.status} ${marker.headers['content-type']}`)
   const head = await new Promise((resolve, reject) => {
     const url = new URL(base + '/case/late-tags?prefix_kb=16')
-    const req = (url.protocol === 'https:' ? https : http).request(url, { method: 'HEAD', headers: HEADERS }, (res) => { res.resume(); res.on('end', () => resolve(res)) })
+    const req = (url.protocol === 'https:' ? https : http).request(url, { method: 'HEAD', headers: caseHeaders('/case/') }, (res) => { res.resume(); res.on('end', () => resolve(res)) })
     req.on('error', reject)
     req.end()
   })

@@ -267,6 +267,11 @@ export type CaseResponse =
   | { kind: 'too-large'; status: 414; bytes: number; headers: [string, string][]; text: string; body: Uint8Array }
 
 const NO_STORE = 'no-store, no-transform'
+// Vercel's CDN gzips or Brotli-compresses text/html for any client that sends
+// Accept-Encoding, ignores no-transform, and then drops Content-Length. It
+// leaves a response alone when the function already names its encoding, so
+// pages and 414s say identity and go out byte for byte with their length.
+const IDENTITY: [string, string] = ['Content-Encoding', 'identity']
 
 function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -416,6 +421,7 @@ export function buildCaseResponse(request: CaseRequest, baseUrl: string): CaseRe
     headers: [
       ['Content-Type', contentType],
       ['Content-Length', String(body.length)],
+      IDENTITY,
       ['Cache-Control', NO_STORE],
       ['X-Content-Type-Options', 'nosniff'],
     ],
@@ -439,6 +445,7 @@ function tooLarge(bytes: number): CaseResponse {
     headers: [
       ['Content-Type', 'text/plain; charset=utf-8'],
       ['Content-Length', String(body.length)],
+      IDENTITY,
       ['Cache-Control', NO_STORE],
       ['X-Content-Type-Options', 'nosniff'],
     ],
