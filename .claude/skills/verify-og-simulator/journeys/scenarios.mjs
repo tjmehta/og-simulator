@@ -223,10 +223,11 @@ check('baseline: unfurl.js reads the normal page', baselineUnfurl.title === 'Hel
   const inBody = (await raw(`/case/late-tags?${F}&prefix_kb=16&in=body`)).body.toString('utf8')
   check('in=body: <head> has no tags, they follow <body>', !/<meta|<title/.test(inBody.split('</head>')[0]) && inBody.indexOf('<meta property="og:title"') > inBody.indexOf('<body>'))
 
-  const cap = { size: 64 * 1024 }
-  const late = await runUnfurl(`/case/late-tags?${F}&prefix_kb=64`, cap)
+  // The normal page with these values is about 64 KiB, so cap at 128 KiB.
+  const cap = { size: 128 * 1024 }
+  const late = await runUnfurl(`/case/late-tags?${F}&prefix_kb=256`, cap)
   const normalCapped = await runUnfurl(`/?${F}`, cap)
-  check('prefix_kb=64 changes unfurl.js capped at 64 KiB: it fails where the normal page works', /content size|max-size|over limit/i.test(late.error ?? '') && normalCapped.title === baselineUnfurl.title, `${show(late)} vs ${show(normalCapped.title)}`)
+  check('prefix_kb=256 changes unfurl.js capped at 128 KiB: it fails where the normal page works', /content size|max-size|over limit/i.test(late.error ?? '') && normalCapped.title === baselineUnfurl.title, `${show(late)} vs ${show(normalCapped.title)}`)
 }
 
 // ---- windows-1252 --------------------------------------------------------

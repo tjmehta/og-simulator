@@ -1,6 +1,6 @@
 // Public copy for the home page. The visible FAQ and the FAQPage JSON-LD both
 // read from FAQ, so the two texts cannot drift apart. Every sentence must stay
-// true of lib/og-tags.ts, app/page.tsx and the /api image routes.
+// true of lib/og-tags.ts, lib/test-cases.ts, app/page.tsx and the /api routes.
 
 export const SITE_URL = 'https://og-simulator.vercel.app/'
 
@@ -32,5 +32,10 @@ export const FAQ: { question: string; answer: string }[] = [
     question: 'How can I test how a link preview behaves when the OG image loads slowly?',
     answer:
       'Add an image in OG Simulator and set its image load delay. The test URL’s og:image then points to an OG Simulator endpoint that waits that many seconds before returning the image: either a generated placeholder (600×315, 1200×630, 1920×1080 or a custom size) or your own image URL fetched through a proxy. A separate page load delay makes the page’s own meta tags arrive late. The form’s sliders set each delay from 0 to 10 seconds in half-second steps.',
+  },
+  {
+    question: 'How can I test my link-preview code against redirects, missing tags or a bad charset?',
+    answer:
+      'Pick a test case at the top of the OG Simulator form. The test URL moves to /case/ and serves your tags with one thing changed: a relative og:image, missing tags, tags after 16 to 512 KiB of padding, a windows-1252 page, tags added only by JavaScript, or a 404 or 500 status. Any test URL can also start with up to 5 redirects (301 or 302), which only ever point to OG Simulator’s own pages. Image Type adds two broken images: one answers 404, the other sends PNG bytes labeled text/html. For each case the simulator shows what a correct fetcher gets, so you can compare your code’s result with it. Every response is under 1 MB.',
   },
 ]

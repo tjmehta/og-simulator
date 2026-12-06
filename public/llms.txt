@@ -6,7 +6,7 @@ OG Simulator does not fetch or check tags on your own site. It serves test tags 
 
 ## Pages
 
-- [OG Simulator](https://og-simulator.vercel.app/): the simulator form, a generic preview card, the meta tags built from the form's values, exactly as the test URL serves them, and a short FAQ.
+- [OG Simulator](https://og-simulator.vercel.app/): the simulator form, a generic preview card, the meta tags built from the form's values, exactly as the test URL serves them, and a short FAQ. For a test case, the preview shows what a correct fetcher gets and the panel shows the served status, headers and <head>.
 
 ## What a test URL can set
 
@@ -17,6 +17,21 @@ OG Simulator does not fetch or check tags on your own site. It serves test tags 
 - A page load delay that makes the page's meta tags arrive late.
 
 The form's sliders set each delay from 0 to 10 seconds in half-second steps.
+
+## Failure-mode test cases
+
+Choosing a test case moves the test URL to /case/<case> and serves the form's tags with one thing changed, so a wrong result in your link-preview code points to one cause:
+
+- relative-image: og:image is a relative URL (relative=path, root or protocol). The image at the correctly resolved URL reads "Resolved against the page URL"; the one at the site root reads "Wrong base: site root".
+- missing-tags: no tags at all, only <title> and meta description, or only og:title (serve=none, html or og-title).
+- late-tags: exactly 16, 64, 256 or 512 KiB of inline-script padding before the tags (prefix_kb), with the tags in <head> or <body> (in=head or body). The response has a Content-Length and ignores Range.
+- charset: the page is encoded as windows-1252, declared in the Content-Type header and a meta tag, or in the meta tag only (declared=header or meta). og:title ends in " · Café – “naïve” 5 €".
+- client-js: the HTML has no title or meta tags; an inline script at the end of <body> adds them when a browser runs it.
+- error-status: the full tag set with a 404 or 500 status (status=404 or 500).
+
+Any test URL can start with 1 to 5 redirects (redirects=1 to 5, redirect_status=301 or 302). Each Location is a path on OG Simulator itself, never a URL from the query string. /case/normal with redirects=1 to 5 ends on the normal test page. The image type can also be a broken image that answers 404, or one that sends PNG bytes with Content-Type text/html. Unknown cases or values answer 400, and every response is under 1 MB.
+
+Example: https://og-simulator.vercel.app/case/late-tags?title=Hello&prefix_kb=256&redirects=2 redirects twice, then serves og:title "Hello" after 256 KiB of padding.
 
 ## Example test URL
 
