@@ -762,7 +762,7 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
                   </div>
                   {tagsTooLarge && (
                     <p role="status" className="text-sm text-red-700 dark:text-red-400 text-pretty" data-testid="tags-too-large">
-                      These tags come to {tagsBytes.toLocaleString('en-US')} bytes of HTML. A test URL serves at most{' '}
+                      These tags count as {tagsBytes.toLocaleString('en-US')} bytes: each character counts at its largest escaped size on the page, so a &quot; counts 10 bytes, &amp; 9, &lt; and &gt; 8 and &apos; 6. A test URL serves at most{' '}
                       {MAX_TAGS_BYTES.toLocaleString('en-US')} bytes (32 KiB) of tags, so this one gets a 414. Use shorter
                       values, fewer images or fewer meta tags.
                     </p>

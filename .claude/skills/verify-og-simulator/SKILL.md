@@ -39,18 +39,20 @@ Five journeys live in `journeys/`: two stdlib-only Python scripts and three Node
   it only to the base URL and never prints it.
 
 - `size.mjs` (Node, no dependencies) checks that `GET /` is at most 1 MiB or a
-  414 for any test URL up to 14 KB (TJS-7130). For each field that repeats or
+  414 for any test URL up to 14 KB (TJS-7130). It first sweeps every ASCII
+  character and a few longer UTF-8 ones through `og:image:alt` on 10 images
+  and adds the 4 that make the largest page to a fixed list (raw `"`, `'`,
+  `<`, `%26`, `\`, `%01`, `%FF`, U+2028). For each field that repeats or
   echoes (title, description, og:title, og:description, twitter:title,
   site_name, a custom tag name, og:image:alt on 10 images, 10 external image
-  URLs, 10 generated widths) and each worst-escaping character (raw `"`, `<`,
-  `\`, `%FF`, U+2028) it binary-searches the longest value that still gets 200,
+  URLs, 10 generated widths) and each of those characters it binary-searches the longest value that still gets 200,
   checks one more character gets the same 414 twice, fills the rest of the URL
   with 20 echoed but unserved rows, and measures that URL byte for byte in 9
   views (`/`, `/?delay`, every case editor with 5 redirects) as Chrome, Chrome
   with `Accept-Encoding`, Slackbot and an RSC request. It prints the largest
-  response; at TJS-7130 that was 885,124 bytes (84% of 1 MiB). It also checks
-  the 20-row limit. Run: `node .claude/skills/verify-og-simulator/journeys/size.mjs http://127.0.0.1:3460`
-  (about 3 minutes). Against a protected preview set `VERCEL_PROTECTION_BYPASS`.
+  response; after the TJS-7130 review fix that was 887,065 bytes (85% of 1 MiB). It also checks
+  the security review's `'` repro (a 414 now) and the 20-row limit. Run: `node .claude/skills/verify-og-simulator/journeys/size.mjs http://127.0.0.1:3460`
+  (about 6 minutes). Against a protected preview set `VERCEL_PROTECTION_BYPASS`.
 
 All exit 0 only on `ALL PASS`.
 
@@ -70,12 +72,12 @@ All exit 0 only on `ALL PASS`.
 | both | `delay` | clamped to 0-10 s; fractions kept; non-numeric or negative means 0 |
 | `/case/<slug>` | slug or variant value outside `lib/test-cases.ts`, `redirects` not 0-5, status not 301/302, `normal` with 0 hops | 400 |
 | `/case/<slug>` | `redirects` 1-5 | 301/302, `Location` = `/case/<slug>?…&redirects=N-1` (or `/?…` for `normal`), path only |
-| `/case/<slug>` | tags over 32 KiB of HTML (`MAX_TAGS_BYTES`) | 414 at the first hop, `text/plain` with the size, `Content-Encoding: identity`, `Content-Length`, nosniff, `no-store, no-transform` |
+| `/case/<slug>` | tags over 32 KiB as `servedTagsBytes` counts them (`MAX_TAGS_BYTES`) | 414 at the first hop, `text/plain` with the size, `Content-Encoding: identity`, `Content-Length`, nosniff, `no-store, no-transform` |
 | `/case/<slug>` | page body would exceed 1 MiB | the same 414 with the page size (unreachable within the tag limit; kept as a second guard) |
 | `/case/<slug>` | otherwise | the case page, `Content-Encoding: identity` and `Content-Length` even when the client sends `Accept-Encoding`, nosniff, `no-store, no-transform`, at most 1 MiB |
 | any test URL | more than 10 images | only the first 10 are served |
 | any test URL | more than 20 meta tag rows (pairs, then `site_name`/`url`) | only the first 20 are served, and the form loads the same 20 |
-| `/` | tags over 32 KiB of HTML | 414 `text/plain` from `proxy.ts`, nosniff, `no-store, no-transform` (Next sends it chunked, without `Content-Length`) |
+| `/` | tags over 32 KiB as `servedTagsBytes` counts them | 414 `text/plain` from `proxy.ts`, nosniff, `no-store, no-transform` (Next sends it chunked, without `Content-Length`) |
 | `/` | any test URL up to 14 KB | at most 1 MiB, with or without `Accept-Encoding` |
 | broken-image | `as=404` / `as=html` | 404 `text/plain` / 200 PNG bytes as `text/html` with nosniff and sandbox CSP |
 

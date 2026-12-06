@@ -56,8 +56,11 @@ from a parameter value. Unknown cases or values answer 400, at most 5 hops,
 and every `/case/` response is at most 1 MiB. Every test URL, `/` included,
 serves at most 10 images and 20 custom meta tags (`MAX_IMAGES` and
 `MAX_META_TAGS` in `lib/og-tags.ts`), and the form stops adding either there.
-Its tags can come to at most 32 KiB of HTML (`MAX_TAGS_BYTES`, measured as the
-tag panel prints them). `/` repeats every tag in `<head>`, in the RSC payload
+Its tags can come to at most 32 KiB (`MAX_TAGS_BYTES`), counted by
+`servedTagsBytes` as the tag panel's HTML with each character at the most bytes
+it takes anywhere on `/`: `"` counts 10 (`&amp;quot;` in the panel), `&` 9, `<`
+and `>` 8, `'` and U+2028 6, `\` 4 and a control character 7 (the RSC
+`<script>` escapes it twice), any other character its UTF-8 length. `/` repeats every tag in `<head>`, in the RSC payload
 and in the panel, and streams, so `proxy.ts` answers `/` with a plain-text 414
 when a test URL asks for more; `/case/` answers the same 414 at its first hop,
 and the builder also measures each case page's encoded body against 1 MiB.

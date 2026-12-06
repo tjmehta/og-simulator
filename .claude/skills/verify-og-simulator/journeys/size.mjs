@@ -6,19 +6,27 @@
 //
 // / repeats every tag in <head>, in the RSC payload and in the tag panel, and
 // echoes each form value in the form, the test URL and (for a case with
-// redirects) every hop's Location. A test URL whose tags exceed 32 KiB of
-// HTML gets a 414 (proxy.ts), and the form loads at most 20 meta tag rows.
-// This journey looks for the largest page those limits still allow:
+// redirects) every hop's Location. A test URL whose tags exceed 32 KiB, with
+// each character counted at its largest escaped size on the page, gets a 414
+// (proxy.ts), and the form loads at most 20 meta tag rows. This journey looks
+// for the largest page those limits still allow:
 //
+//   0. It sweeps every ASCII character and some non-ASCII ones through
+//      og:image:alt on 10 images (the steepest field): the longest value that
+//      still gets 200, and the page that value makes. The characters whose
+//      page is largest join the fixed list below, so a character the measure
+//      undercounts shows up here even if nobody thought of it (TJS-7130 missed
+//      ' this way).
 //   1. For each field that repeats or echoes (title, description, og:title,
 //      og:description, twitter:title, site_name, a custom tag name,
 //      og:image:alt on 10 images, 10 external image URLs, 10 generated-image
-//      widths) and each character
-//      that escapes worst (raw " and <, \, %FF, U+2028), it binary-searches the
-//      longest value that still gets 200, and checks one more character gets
-//      the same 414 twice.
+//      widths) and each of those characters, it binary-searches the longest
+//      value that still gets 200, and checks one more character gets the same
+//      414 twice.
 //   2. It spends the rest of the 14,336-byte URL on meta tag rows the page
-//      echoes but does not serve (og:x), up to the 20-row limit.
+//      echoes but does not serve (og:x), up to the 20-row limit. They are
+//      filled with raw ", which adds the most page per URL byte to an echoed
+//      value (about 38 bytes in a 5-redirect editor; ' < > 36, \ %FF 33).
 //   3. It requests that URL in every view: plain /, /?delay, and the editor
 //      for every test case with 5 redirects. Each is measured byte for byte
 //      as Chrome, as Chrome with Accept-Encoding, as Slackbot (tags in <head>)
@@ -90,7 +98,18 @@ const STEEP = {
   'external image URL x10': [0, (v) => split(v, 10).map((part) => `&image=${part}&image_type=external&image_delay=0&image_size=&image_width=&image_height=`).join('')],
   'generated width x10': [0, (v) => split(v, 10).map((part) => `&image=&image_type=generate&image_delay=0&image_size=&image_width=${part}&image_height=`).join('')],
 }
-const CHARS = ['"', '<', '\\', '%FF', '%E2%80%A8']
+// Always searched: the characters with the largest escaped forms.
+const FIXED_CHARS = ['"', "'", '<', '%26', '\\', '%01', '%FF', '%E2%80%A8']
+// Swept in step 0: every ASCII character (raw when a query value can carry it
+// raw, so it costs one URL byte) and a few longer UTF-8 sequences.
+const SWEEP_CHARS = [
+  ...Array.from({ length: 128 }, (_, code) => {
+    const char = String.fromCharCode(code)
+    return /[!-~]/.test(char) && !'&#%+'.includes(char) ? char : `%${code.toString(16).toUpperCase().padStart(2, '0')}`
+  }),
+  '%C2%85', '%C3%A9', '%E2%80%A9', '%EF%BF%BF', '%F0%9F%98%80',
+]
+const SWEEP_TOP = 4
 
 // The rest of the URL as rows the form loads but the page does not serve.
 function filler(prefix, rowsUsed) {
@@ -113,21 +132,42 @@ const RSC_SUFFIX = '&_rsc'
 // Every path leaves room for RSC_SUFFIX, so the RSC request is within the limit too.
 const PATH_LIMIT = URL_LIMIT - RSC_SUFFIX.length
 
+/** The longest repeat of char in a steep field that still gets 200, and the first count over it. */
+async function longest(field, build, char) {
+  const path = (n) => `/?${build(char.repeat(n)).slice(1)}`
+  let low = 0
+  let high = Math.floor((PATH_LIMIT - path(0).length) / char.length)
+  if ((await get(path(high), {}, { statusOnly: true })).status === 200) low = high
+  while (high - low > 1) {
+    const mid = (low + high) >> 1
+    const { status } = await get(path(mid), {}, { statusOnly: true })
+    if (status === 200) low = mid
+    else if (status === 414) high = mid
+    else throw new Error(`${field} ${char} x${mid}: HTTP ${status}`)
+  }
+  return { path, low, high }
+}
+
+// 0. Sweep: which characters make the largest page at the limit.
+const swept = []
+{
+  const [, build] = STEEP['og:image:alt x10']
+  for (const char of SWEEP_CHARS) {
+    const { path, low } = await longest('sweep', build, char)
+    const res = await get(path(low).replace('/?', '/?case=client-js&redirects=5&'))
+    swept.push({ char, n: low, bytes: res.status === 200 ? res.body.length : 0 })
+  }
+  swept.sort((a, b) => b.bytes - a.bytes)
+  console.log(`sweep (og:image:alt x10, client-js editor): ${swept.slice(0, 8).map(({ char, n, bytes }) => `${char} x${n} ${kb(bytes)}`).join(', ')}`)
+}
+const CHARS = [...new Set([...FIXED_CHARS, ...swept.slice(0, SWEEP_TOP).map(({ char }) => char)])]
+console.log(`searching ${CHARS.length} characters: ${CHARS.join(' ')}`)
+
 // 1. The longest value of each steep field that still gets 200.
 const worst = []
 for (const [field, [rowsUsed, build]] of Object.entries(STEEP)) {
   for (const char of CHARS) {
-    const path = (n) => `/?${build(char.repeat(n)).slice(1)}`
-    let low = 0
-    let high = Math.floor((PATH_LIMIT - path(0).length) / char.length)
-    if ((await get(path(high), {}, { statusOnly: true })).status === 200) low = high
-    while (high - low > 1) {
-      const mid = (low + high) >> 1
-      const { status } = await get(path(mid), {}, { statusOnly: true })
-      if (status === 200) low = mid
-      else if (status === 414) high = mid
-      else throw new Error(`${field} ${char} x${mid}: HTTP ${status}`)
-    }
+    const { path, low, high } = await longest(field, build, char)
     if (low < high) {
       const [a, b] = [await get(path(high)), await get(path(high))]
       check(`${field} ${char}: one character over the limit gets the same 414 twice`,
@@ -158,6 +198,18 @@ for (const { field, char, n, rowsUsed, build } of worst) {
 }
 console.log(`largest response: ${largest.bytes.toLocaleString('en-US')} bytes (${((100 * largest.bytes) / MAX_BYTES).toFixed(0)}% of 1 MiB), ${largest.name}`)
 check(`every steep field at its limit, in ${VIEWS.length} views x ${Object.keys(VARIANTS).length} request variants, is at most 1 MiB`, largest.bytes <= MAX_BYTES, kb(largest.bytes))
+
+// The security review's repro (TJS-7130, b5a7b9f): ' in og:image:alt reached
+// 1,095,979 bytes when the measure counted ' as 1 byte. Sent exactly as written.
+{
+  let p = '/?case=client-js&redirects=5&' + IMAGE.repeat(10).slice(1) + row('og:image:alt', "'".repeat(2798))
+  const per = Math.floor((14330 - p.length - 19 * row('og:x', '').length) / 19)
+  p += Array.from({ length: 19 }, () => row('og:x', '"'.repeat(per))).join('')
+  for (const [variant, headers] of Object.entries({ chrome: {}, 'chrome+gzip': { 'accept-encoding': 'gzip, deflate, br' }, slackbot: { 'user-agent': SLACKBOT } })) {
+    const res = await get(p, headers)
+    check(`review repro (' alt, ${p.length} B URL) as ${variant}: at most 1 MiB or 414`, (res.status === 200 || res.status === 414) && res.body.length <= MAX_BYTES, `${res.status}, ${res.body.length.toLocaleString('en-US')} bytes${res.headers['content-encoding'] ? ` (${res.headers['content-encoding']})` : ''}`)
+  }
+}
 
 // The row limit: 25 distinct tags with short values serve the first 20.
 {

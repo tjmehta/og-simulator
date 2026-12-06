@@ -18,7 +18,7 @@ OG Simulator does not fetch or check tags on your own site. It serves test tags 
 
 The form's sliders set each delay from 0 to 10 seconds in half-second steps.
 
-A test URL's tags can come to at most 32 KiB (32,768 bytes) of HTML, measured as the tag panel prints them. A test URL with more answers 414 with a plain-text reason instead of the page, on / and at the first hop of /case/. That keeps every / response under 1 MiB.
+A test URL's tags can come to at most 32 KiB (32,768 bytes), counted as the tag panel's HTML with each character at its largest escaped size on the page: " counts 10 bytes, & 9, < and > 8, ' and U+2028 6, \ 4, a control character 7, any other character its UTF-8 length. A test URL with more answers 414 with a plain-text reason instead of the page, on / and at the first hop of /case/. That keeps every / response under 1 MiB.
 
 ## Failure-mode test cases
 

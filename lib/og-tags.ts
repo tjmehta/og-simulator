@@ -99,10 +99,11 @@ export const MAX_IMAGES = 10
 // after the twentieth are ignored, and the form stops adding them.
 export const MAX_META_TAGS = 20
 
-// The most bytes of tags a test URL serves: the UTF-8 length of the tag
-// panel's HTML (servedTagsToHtml). / repeats each tag in <head>, in the RSC
-// payload and in the panel, so this bounds the whole page. A test URL over it
-// gets a 414 instead (proxy.ts for /, lib/test-cases.ts for /case/).
+// The most bytes of tags a test URL serves, counted by servedTagsBytes: the
+// tag panel's HTML with each character at the most bytes it takes anywhere /
+// writes it. / repeats each tag in <head>, in the RSC payload and in the
+// panel, so this bounds the whole page. A test URL over it gets a 414 instead
+// (proxy.ts for /, lib/test-cases.ts for /case/).
 export const MAX_TAGS_BYTES = 32 * 1024
 
 export type ImageParam =
@@ -316,7 +317,50 @@ export function servedTagsToHtml(tags: ServedTag[]): string {
     .join('\n')
 }
 
-/** The UTF-8 length of the tags' HTML, the size MAX_TAGS_BYTES limits. */
+// The most bytes one character of a tag name or value takes in any single
+// place / writes it, measured on the served page (TJS-7130). The tag panel
+// prints the HTML as text, so React escapes it a second time (" is
+// &amp;quot;), and the RSC payload's <script> JSON-escapes it twice (a
+// control character is \\u0001).
+function escapedCharBytes(char: string): number {
+  switch (char) {
+    case '"':
+      return 10 // &amp;quot; in the panel
+    case '&':
+      return 9 // &amp;amp; in the panel
+    case '<':
+    case '>':
+      return 8 // &amp;lt; in the panel
+    case "'":
+    case '\u2028':
+    case '\u2029':
+      return 6 // &#x27; in the page, \u2028 in the RSC <script>
+    case '\\':
+      return 4 // \\\\ in the RSC <script>
+  }
+  const code = char.codePointAt(0)!
+  if (code < 0x20 || (code >= 0xd800 && code <= 0xdfff)) return 7 // \\u0001 in the RSC <script>
+  return code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4
+}
+
+function escapedBytes(value: string): number {
+  let bytes = 0
+  for (const char of value) bytes += escapedCharBytes(char)
+  return bytes
+}
+
+/**
+ * The size MAX_TAGS_BYTES limits: the tags' HTML as servedTagsToHtml prints
+ * it, with each character of a name or value counted at its largest escaped
+ * size on the page, so no character makes the page grow faster than this.
+ */
 export function servedTagsBytes(tags: ServedTag[]): number {
-  return new TextEncoder().encode(servedTagsToHtml(tags)).length
+  let bytes = Math.max(0, tags.length - 1) // the newlines between tags
+  for (const tag of tags) {
+    bytes +=
+      tag.kind === 'title'
+        ? '<title></title>'.length + escapedBytes(tag.content)
+        : `<meta ${tag.attr}="" content="" />`.length + escapedBytes(tag.key) + escapedBytes(tag.content)
+  }
+  return bytes
 }

@@ -451,7 +451,7 @@ export function tagsTooLargeResponse(bytes: number): TooLargeResponse {
   return tooLarge(
     'tags',
     bytes,
-    `This test URL's tags come to ${bytes.toLocaleString('en-US')} bytes of HTML. ` +
+    `This test URL's tags count as ${bytes.toLocaleString('en-US')} bytes, with each character counted at its largest escaped size on the page. ` +
       `A test URL serves at most ${MAX_TAGS_BYTES.toLocaleString('en-US')} bytes (32 KiB) of tags. ` +
       'Use shorter values, fewer images or fewer meta tags.\n',
   )
@@ -508,7 +508,7 @@ function shortPath(path: string): string {
 function tooLargeNote(response: TooLargeResponse): string {
   const bytes = response.bytes.toLocaleString('en-US')
   return response.limit === 'tags'
-    ? `The tags would be ${bytes} bytes of HTML, over the 32 KiB limit. Use shorter values, fewer images or fewer meta tags.`
+    ? `The tags would count as ${bytes} bytes, over the 32 KiB limit. Use shorter values, fewer images or fewer meta tags.`
     : `The page would be ${bytes} bytes, over the 1 MiB limit. Use fewer images, shorter tag values or less padding.`
 }
 
