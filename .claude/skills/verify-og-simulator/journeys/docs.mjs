@@ -302,7 +302,13 @@ async function main() {
       missing.length === 0
     check(`crawler ${name} /docs`, good, `status ${res.status} h1=${JSON.stringify(h1s)} ld=${ld.map((d) => d['@type'])} missing=${JSON.stringify(missing.slice(0, 3))}`)
   }
-  for (const href of ['https://api.slack.com/robots', 'https://developers.facebook.com/docs/sharing/webmasters/images', 'https://ogp.me/']) {
+  for (const href of [
+    'https://api.slack.com/robots',
+    'https://developers.facebook.com/docs/sharing/webmasters/images',
+    'https://developers.facebook.com/documentation/sharing/webmasters/web-crawlers',
+    'https://developer.apple.com/documentation/technotes/tn3156-create-rich-previews-for-messages',
+    'https://ogp.me/',
+  ]) {
     check(`source link ${href} is an <a href>`, docsHtml.includes(`<a href="${href}">`))
   }
 
@@ -340,6 +346,29 @@ async function main() {
   // D6: /case/ holds the whole response for every user agent.
   const held = await raw('/case/error-status?title=Gone&status=404&delay=2', GENERIC)
   check('D6 /case/ delay holds a generic client too', held.status === 404 && held.ttfb >= 2, `status ${held.status} ttfb ${held.ttfb.toFixed(2)}s`)
+
+  // P22: image URL without image_type=external is ignored; serves no image only
+  // when no other valid image_type and none of image_size/width/height is set.
+  {
+    const bare = await raw('/?title=t&image=https://example.com/a.png')
+    const bareTags = tagsIn(headOf(bare.body.toString('utf8')))
+    check('P22 bare image URL serves no og:image', bare.status === 200 && one(bareTags, 'og:image').length === 0, JSON.stringify(one(bareTags, 'og:image')))
+    const withDelay = await raw('/?title=t&image=https://example.com/a.png&image_delay=2')
+    const delayTags = tagsIn(headOf(withDelay.body.toString('utf8')))
+    check('P22 image URL + image_delay serves no og:image', withDelay.status === 200 && one(delayTags, 'og:image').length === 0, JSON.stringify(one(delayTags, 'og:image')))
+    await headTags('P22 image URL + image_type=generate', '/?title=t&image=https://example.com/a.png&image_type=generate', {
+      'og:image': img('delay=0'),
+      'twitter:image': img('delay=0'),
+    })
+    await headTags('P22 image URL + image_size=small', '/?title=t&image=https://example.com/a.png&image_size=small', {
+      'og:image': img('delay=0&size=small'),
+      'og:image:width': '600',
+      'og:image:height': '315',
+    })
+    await headTags('P22 image URL + image_type=broken-404', '/?title=t&image=https://example.com/a.png&image_type=broken-404', {
+      'og:image': `${base}/api/broken-image?as=404&delay=0`,
+    })
+  }
 
   console.log(failures ? `SOME FAIL (${failures})` : 'ALL PASS')
   process.exit(failures ? 1 : 0)

@@ -1,6 +1,6 @@
 // Public copy for /docs (TJS-6963). The page and its TechArticle JSON-LD both
 // read from this module. Each entry keeps the id of its row in the issue's
-// claims ledger (docs-copy revision df6de3d0, claims-ledger revision 922f7603),
+// claims ledger (docs-copy revision 5db9398a, claims-ledger revision faa93fbf),
 // and every sentence must stay true of lib/og-tags.ts, lib/test-cases.ts,
 // app/page.tsx, next.config.ts and the /api routes. If a word changes here,
 // change its ledger row too.
@@ -28,7 +28,7 @@ export const INTRO: Para[] = [
     { id: 'I1', text: 'OG Simulator serves test pages with the Open Graph and Twitter Card tags, images and delays you put in the URL.' },
     { id: 'I2', text: 'Every setting is a query parameter, so a test URL needs no account and no saved state.' },
     { id: 'I3', text: 'Paste a test URL into a chat app, a social network or your own link-preview code to see what it does with those tags.' },
-    { id: 'I4', text: 'OG Simulator does not fetch or check your own site.' },
+    { id: 'I4', text: 'OG Simulator does not fetch or check tags on your own site.' },
     { id: 'I5', text: 'This page lists every parameter, five ready-to-run test URLs, and what Slack, Facebook and Apple document about their own link-preview fetchers.' },
   ],
   [{ id: 'I6', text: `The form at [og-simulator.vercel.app](${SITE_URL}) builds these URLs for you.` }],
@@ -148,7 +148,10 @@ export const IMAGE_TYPES: { type: string; sentences: Para }[] = [
       { id: 'P19', text: 'OG Simulator fetches your image through its proxy, so the page serves a proxy URL as `og:image` and `twitter:image`.' },
       { id: 'P20', text: 'The proxy fetches only public `http` and `https` addresses, and only JPEG, PNG, GIF, WebP or AVIF images up to 8 MiB.' },
       { id: 'P21', text: 'Anything else gets an error status instead of an image.' },
-      { id: 'P22', text: 'An `image` URL with no `image_type` of `external` serves no image.' },
+      {
+        id: 'P22',
+        text: "An `image` URL is ignored unless that image's `image_type` is `external`; if no other valid `image_type` and none of `image_size`, `image_width` or `image_height` is set, no image is served.",
+      },
     ],
   },
   { type: 'broken-404', sentences: [{ id: 'P23', text: 'the image URL answers 404 with a short text body.' }] },
@@ -392,7 +395,10 @@ export const FETCHER_ROWS: FetcherRow[] = [
 
 export const FETCHERS_OUTRO: Para = [
   { id: 'F20', text: "This table lists only behavior the fetcher's own vendor documents." },
-  { id: 'F21', text: 'Timeouts and image limits for WhatsApp, Discord and X appear only in third-party posts, so they are left out.' },
+  {
+    id: 'F21',
+    text: 'It covers Slack, Facebook, Apple Messages and the Open Graph protocol; other fetchers and third-party timeout estimates are left out.',
+  },
 ]
 
 export const FOOTER: Para = [{ id: 'Z1', text: 'Source code: [github.com/tjmehta/og-simulator](https://github.com/tjmehta/og-simulator).' }]
