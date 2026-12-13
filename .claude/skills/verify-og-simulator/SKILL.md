@@ -1,11 +1,11 @@
 ---
 name: verify-og-simulator
-description: Build OG Simulator, run it with `next start` on an owned port, and prove the image endpoints' security and delay contract, the crawler-UA matrix (title/meta in <head>, FAQ, JSON-LD, llms.txt) and the failure-mode test cases at /case/<slug>. Use after any change to app/api/**, pages/api/**, lib/test-cases.ts, next.config.ts, package.json or a Next/React/sharp upgrade, and against a Vercel preview before merge.
+description: Build OG Simulator, run it with `next start` on an owned port, and prove the image endpoints' security and delay contract, the crawler-UA matrix (title/meta in <head>, FAQ, JSON-LD, llms.txt) the failure-mode test cases at /case/<slug> and the /docs page's example URLs. Use after any change to app/api/**, pages/api/**, app/docs/**, lib/docs-content.ts, lib/og-tags.ts, lib/test-cases.ts, next.config.ts, package.json or a Next/React/sharp upgrade, and against a Vercel preview before merge.
 ---
 
 # Verify OG Simulator
 
-Four journeys live in `journeys/`: two stdlib-only Python scripts and two Node scripts.
+Five journeys live in `journeys/`: two stdlib-only Python scripts and three Node scripts.
 
 - `endpoints.py` checks `/api/image-proxy` and `/api/generate-image`: schemes,
   reserved addresses (also after each redirect hop), raster-only content, the
@@ -37,6 +37,18 @@ Four journeys live in `journeys/`: two stdlib-only Python scripts and two Node s
   in that process only. Run: `node .claude/skills/verify-og-simulator/journeys/scenarios.mjs http://127.0.0.1:3460`.
   Against a protected preview, set `VERCEL_PROTECTION_BYPASS`; the script sends
   it only to the base URL and never prints it.
+
+- `docs.mjs` (Node, no dependencies) checks `/docs` (TJS-6963). The crawler
+  matrix's 7 crawler user agents and Chrome must get 200, the `/docs` canonical,
+  one `<h1>`, TechArticle JSON-LD and every sentence and table cell of
+  `lib/docs-content.ts` in the server HTML with scripts stripped. Then the
+  sitemap, `llms.txt` and the home page must link `/docs`. Then it fetches every
+  link the page marks `data-example`, with the production origin swapped for the
+  base URL, and asserts the tags, statuses, image sizes and delays the page states
+  for it; a link with no expectation, or an expectation with no link, fails.
+  It takes about 15 s (the slow-image recipe waits 5 s). Run:
+  `node .claude/skills/verify-og-simulator/journeys/docs.mjs http://127.0.0.1:3460`.
+  It refuses the production origin.
 
 All exit 0 only on `ALL PASS`.
 

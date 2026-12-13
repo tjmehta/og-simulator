@@ -1,6 +1,7 @@
 import { Metadata } from 'next'
 import { Suspense } from 'react'
 import { headers } from 'next/headers'
+import Link from 'next/link'
 import OGSimulatorClient from './og-simulator-client-new'
 import { FAQ, SITE_DESCRIPTION, SITE_URL } from '@/lib/site-content'
 import { buildServedTags, servedTagsToMetadata } from '@/lib/og-tags'
@@ -79,6 +80,11 @@ export default async function OGSimulator() {
           </h1>
           <p className="text-lg text-gray-600 dark:text-gray-300 text-pretty">
             Generate test URLs with custom Open Graph tags, images and load delays, then paste them anywhere that shows link previews
+          </p>
+          <p className="mt-3 text-base">
+            <Link href="/docs" className="font-medium text-blue-700 underline decoration-blue-700/40 underline-offset-4 hover:decoration-blue-700 dark:text-blue-300">
+              Docs: every test-URL parameter and how link-preview fetchers behave
+            </Link>
           </p>
         </header>
 
