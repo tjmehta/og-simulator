@@ -321,6 +321,9 @@ for (const [path, why] of [
 //
 // Adversarial form input (security review F1): many images, a long
 // og:image:alt repeated on each, and raw " and < that escape to six bytes.
+// Since TJS-7130 most of these pass the 32 KiB tag limit and get its 414 at
+// the first hop; the 1 MiB page limit stays as a second guard. size.mjs
+// covers / and the largest pages the limits allow.
 // Paths go out byte for byte (rawPath), not through new URL, which would
 // percent-encode " and < and hide the worst case.
 
@@ -371,7 +374,7 @@ function rawPath(path) {
       const again = await rawPath(path)
       const length = Number(res.headers['content-length'])
       const ok = path.length <= URL_LIMIT && res.body.length <= MAX_BYTES && length === res.body.length && res.headers['content-encoding'] === 'identity' &&
-        (res.status === 414 ? /^text\/plain/.test(res.headers['content-type'] ?? '') && /1 MiB/.test(res.body.toString()) : res.status < 400 || target.includes('error-status'))
+        (res.status === 414 ? /^text\/plain/.test(res.headers['content-type'] ?? '') && /1 MiB|32 KiB/.test(res.body.toString()) : res.status < 400 || target.includes('error-status'))
       check(name, ok && again.status === res.status && again.body.equals(res.body), `${res.status}, ${res.body.length.toLocaleString('en-US')} bytes, same on a second fetch: ${again.body.equals(res.body)}`)
       outcomes[res.status] = (outcomes[res.status] ?? 0) + 1
     }
@@ -400,8 +403,11 @@ function rawPath(path) {
     `${pi.body.length} vs ${pg.body.length} bytes; ${ri.headers.location?.slice(0, 60)}…`)
 
   // The 414 is the same response the form's Served Response panel prints.
+  // With redirects it comes at the first hop, not after following them.
   const over = await rawPath(fill(`/case/late-tags?prefix_kb=512${images(10)}${ALT}`, '"', ''))
-  check('oversize page: 414 with no tags and no padding', over.status === 414 && !/og:|<script/.test(over.body.toString()), `${over.status} ${over.body.toString().trim()}`)
+  check('oversize tags: 414 with no tags and no padding', over.status === 414 && /32 KiB/.test(over.body.toString()) && !/og:|<script/.test(over.body.toString()), `${over.status} ${over.body.toString().trim()}`)
+  const overHop = await rawPath(fill(`/case/late-tags?redirects=3&prefix_kb=512${images(10)}${ALT}`, '"', ''))
+  check('oversize tags with redirects: 414 at the first hop, no Location', overHop.status === 414 && !overHop.headers.location && /32 KiB/.test(overHop.body.toString()), `${overHop.status} ${overHop.headers.location ?? ''}`)
 }
 
 // ---- The rewrite: /case/<slug> is served by /api/case/<slug> -------------
