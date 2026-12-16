@@ -197,7 +197,7 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
   // The HTML panel for a case: each hop's status and Location, then the final
   // page's status line, headers and HTML, exactly as /case/<slug> serves them.
   const servedResponseText = tagsTooLarge
-    ? caseResponseToText(tagsTooLargeResponse(tagsBytes))
+    ? caseResponseToText(tagsTooLargeResponse(tagsBytes, caseRequest ? 'case' : 'root'))
     : caseRequest
     ? [
         ...Array.from({ length: redirects }, (_, i) =>

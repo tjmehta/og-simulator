@@ -242,22 +242,119 @@ for (const [name, query, checkConsole, required] of SETS) {
 }
 
 // Over the tag limit (TJS-7130): a title long enough that the tags pass 32 KiB.
-// The panel prints the 414, the form says the limit, and the Test URL gets
-// that 414.
+// For both / (served by proxy.ts, without Content-Length or Content-Encoding)
+// and /case/ (served by pages/api/case/[slug].ts, with both), the panel's
+// status, app-controlled headers and body must match the HTTP response the
+// Test URL actually gets.
 {
-  const problems = []
-  const { page } = await openPage(`${base}/?title=F`)
-  await page.locator('#title').fill('x'.repeat(11_000))
-  const note = await page.getByTestId('tags-too-large').innerText().catch(() => '')
-  const response = await page.getByTestId('served-response').innerText().catch(() => '')
-  const testUrl = (await page.locator('xpath=//label[normalize-space()="Test URL:"]/../following-sibling::div[1]').innerText()).trim()
-  await page.close()
-  const served = await fetch(`${base}/?${testUrl.split('?')[1] ?? ''}`, { headers: { 'user-agent': SLACKBOT, ...(BYPASS && { 'x-vercel-protection-bypass': BYPASS }) } })
-  const text = await served.text()
-  if (!/32,768 bytes \(32 KiB\)/.test(note)) problems.push(`  limit note: ${JSON.stringify(note.slice(0, 120))}`)
-  if (!response.startsWith('HTTP/1.1 414 URI Too Long')) problems.push(`  panel: ${JSON.stringify(response.slice(0, 120))}`)
-  if (served.status !== 414 || !response.trimEnd().endsWith(text.trimEnd())) problems.push(`  Test URL: ${served.status} ${JSON.stringify(text.slice(0, 120))}`)
-  report('form-over-tag-limit', { problems, tags: 0, errors: 0 }, false)
+  const APP_414_HEADERS = ['content-type', 'content-length', 'content-encoding', 'cache-control', 'x-content-type-options']
+  const parseResponsePanel = (raw) => {
+    const normalized = raw.replace(/\r\n/g, '\n')
+    const sep = normalized.indexOf('\n\n')
+    if (sep < 0) return { error: `panel has no header/body separator: ${JSON.stringify(raw.slice(0, 120))}` }
+    const lines = normalized.slice(0, sep).split('\n')
+    const statusMatch = /^HTTP\/1\.1 (\d{3})\b/.exec(lines[0] ?? '')
+    if (!statusMatch) return { error: `unexpected status line: ${JSON.stringify(lines[0] ?? '')}` }
+    const headers = new Map()
+    for (const line of lines.slice(1)) {
+      const colon = line.indexOf(':')
+      if (colon <= 0) return { error: `malformed header line: ${JSON.stringify(line)}` }
+      const name = line.slice(0, colon).trim().toLowerCase()
+      const value = line.slice(colon + 1).trim()
+      if (headers.has(name)) return { error: `duplicate header in panel: ${name}` }
+      headers.set(name, value)
+    }
+    return { statusLine: lines[0], status: Number(statusMatch[1]), headers, body: normalized.slice(sep + 2) }
+  }
+
+  const OVER_LIMIT_CASES = [
+    ['form-over-tag-limit-root', 'title=F', '/', false],
+    ['form-over-tag-limit-case', 'case=late-tags&title=F', '/case/late-tags', true],
+    ['form-over-tag-limit-normal-redirects', 'title=F&redirects=1', '/case/normal', true],
+  ]
+
+  for (const [name, query, expectedPath, expectLengthAndEncoding] of OVER_LIMIT_CASES) {
+    const problems = []
+    const { page } = await openPage(`${base}/?${query}`)
+    await page.locator('#title').fill('x'.repeat(11_000))
+    const note = await page.getByTestId('tags-too-large').innerText().catch(() => '')
+    const responseEl = page.getByTestId('served-response')
+    const responseVisible = await responseEl.isVisible().catch(() => false)
+    const response = responseVisible ? (await responseEl.textContent()) ?? '' : ''
+    const testUrl = (await page.locator('xpath=//label[normalize-space()="Test URL:"]/../following-sibling::div[1]').innerText()).trim()
+    await page.close()
+
+    if (!/32,768 bytes \(32 KiB\)/.test(note)) problems.push(`  limit note: ${JSON.stringify(note.slice(0, 120))}`)
+    if (!responseVisible) problems.push('  served-response panel not visible')
+
+    let target
+    try {
+      target = new URL(testUrl)
+    } catch {
+      problems.push(`  invalid Test URL: ${JSON.stringify(testUrl.slice(0, 120))}`)
+    }
+    if (target && target.pathname !== expectedPath) {
+      problems.push(`  Test URL path: expected ${expectedPath}, got ${target.pathname}`)
+    }
+
+    if (target) {
+      // Fetched from the base URL, so a bypass secret goes nowhere else.
+      const served = await fetch(`${base}${target.pathname}${target.search}`, {
+        redirect: 'manual',
+        headers: {
+          'user-agent': SLACKBOT,
+          'accept-encoding': 'gzip, deflate, br',
+          ...(BYPASS && { 'x-vercel-protection-bypass': BYPASS }),
+        },
+      })
+      const text = await served.text()
+      if (served.status !== 414) problems.push(`  HTTP status: expected 414, got ${served.status}`)
+
+      const parsed = parseResponsePanel(response)
+      if (parsed.error) {
+        problems.push(`  ${parsed.error}`)
+      } else {
+        if (parsed.statusLine !== 'HTTP/1.1 414 URI Too Long') {
+          problems.push(`  panel status line: ${JSON.stringify(parsed.statusLine)}`)
+        }
+        if (parsed.status !== served.status) {
+          problems.push(`  status mismatch: panel=${parsed.status} served=${served.status}`)
+        }
+        if (parsed.body !== text) {
+          problems.push(`  body mismatch:\n    panel:  ${JSON.stringify(parsed.body)}\n    served: ${JSON.stringify(text)}`)
+        }
+        for (const headerName of parsed.headers.keys()) {
+          if (!APP_414_HEADERS.includes(headerName)) {
+            problems.push(`  unexpected header in panel: ${headerName}`)
+          }
+        }
+        for (const headerName of ['content-type', 'cache-control', 'x-content-type-options']) {
+          if (!parsed.headers.has(headerName)) {
+            problems.push(`  panel missing required header: ${headerName}`)
+          }
+        }
+        for (const headerName of APP_414_HEADERS) {
+          const panelVal = parsed.headers.get(headerName) ?? null
+          const servedVal = served.headers.get(headerName)
+          if (panelVal !== servedVal) {
+            problems.push(`  header ${headerName}: panel=${JSON.stringify(panelVal)} served=${JSON.stringify(servedVal)}`)
+          }
+        }
+        if (served.headers.get('location') !== null) {
+          problems.push(`  unexpected Location header on 414: ${JSON.stringify(served.headers.get('location'))}`)
+        }
+        const expectedLen = expectLengthAndEncoding ? String(Buffer.byteLength(text, 'utf8')) : null
+        const expectedEnc = expectLengthAndEncoding ? 'identity' : null
+        if (served.headers.get('content-length') !== expectedLen) {
+          problems.push(`  served content-length: expected ${JSON.stringify(expectedLen)}, got ${JSON.stringify(served.headers.get('content-length'))}`)
+        }
+        if (served.headers.get('content-encoding') !== expectedEnc) {
+          problems.push(`  served content-encoding: expected ${JSON.stringify(expectedEnc)}, got ${JSON.stringify(served.headers.get('content-encoding'))}`)
+        }
+      }
+    }
+    report(name, { problems, tags: 0, errors: 0 }, false)
+  }
 }
 
 // Fuzz: random test URLs over every parameter the simulator reads, with image

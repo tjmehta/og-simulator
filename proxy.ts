@@ -14,11 +14,11 @@ export function proxy(request: NextRequest) {
   const bytes = servedTagsBytes(buildServedTags(request.nextUrl.searchParams, `${protocol}://${host}`))
   if (bytes <= MAX_TAGS_BYTES) return
 
-  const response = tagsTooLargeResponse(bytes)
-  // Next sends a proxy response chunked and drops Content-Length and
-  // Content-Encoding, so only the other headers are passed on.
-  const headers = response.headers.filter(([name]) => name !== 'Content-Length' && name !== 'Content-Encoding')
-  return new Response(request.method === 'HEAD' ? null : Buffer.from(response.body), { status: response.status, headers })
+  const response = tagsTooLargeResponse(bytes, 'root')
+  return new Response(request.method === 'HEAD' ? null : Buffer.from(response.body), {
+    status: response.status,
+    headers: response.headers,
+  })
 }
 
 export const config = { matcher: '/' }

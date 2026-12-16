@@ -361,7 +361,7 @@ function pageBody(request: CaseRequest): string {
  */
 export function buildCaseResponse(request: CaseRequest, baseUrl: string): CaseResponse {
   const tagsBytes = servedTagsBytes(buildServedTags(request.form, baseUrl))
-  if (tagsBytes > MAX_TAGS_BYTES) return tagsTooLargeResponse(tagsBytes)
+  if (tagsBytes > MAX_TAGS_BYTES) return tagsTooLargeResponse(tagsBytes, 'case')
   if (request.redirects > 0) {
     const location = casePath(request, request.redirects - 1)
     return {
@@ -443,24 +443,41 @@ function pageTooLargeText(bytes: number): string {
 }
 
 /**
- * The 414 every test URL whose tags exceed MAX_TAGS_BYTES gets, on / (from
- * proxy.ts) and on /case/. The status and text depend only on the size, so
- * the same URL always gets the same bytes.
+ * The 414 every test URL whose tags exceed MAX_TAGS_BYTES gets: on / (from
+ * proxy.ts, where Next sends the response chunked without Content-Length or
+ * Content-Encoding) and on /case/ (from pages/api/case/[slug].ts, which sends
+ * both). The status and text depend only on the size, so the same URL always
+ * gets the same bytes.
  */
-export function tagsTooLargeResponse(bytes: number): TooLargeResponse {
+export function tagsTooLargeResponse(bytes: number, route: 'root' | 'case'): TooLargeResponse {
   return tooLarge(
     'tags',
     bytes,
     `This test URL's tags count as ${bytes.toLocaleString('en-US')} bytes, with each character counted at its largest escaped size on the page. ` +
       `A test URL serves at most ${MAX_TAGS_BYTES.toLocaleString('en-US')} bytes (32 KiB) of tags. ` +
       'Use shorter values, fewer images or fewer meta tags.\n',
+    route,
   )
 }
 
 // A 414 instead of the page. The status and text depend only on the size,
 // so the same URL always gets the same bytes.
-function tooLarge(limit: 'tags' | 'page', bytes: number, text: string): TooLargeResponse {
+function tooLarge(limit: 'tags' | 'page', bytes: number, text: string, route: 'root' | 'case' = 'case'): TooLargeResponse {
   const body = new TextEncoder().encode(text)
+  const headers: [string, string][] =
+    route === 'root'
+      ? [
+          ['Content-Type', 'text/plain; charset=utf-8'],
+          ['Cache-Control', NO_STORE],
+          ['X-Content-Type-Options', 'nosniff'],
+        ]
+      : [
+          ['Content-Type', 'text/plain; charset=utf-8'],
+          ['Content-Length', String(body.length)],
+          IDENTITY,
+          ['Cache-Control', NO_STORE],
+          ['X-Content-Type-Options', 'nosniff'],
+        ]
   return {
     kind: 'too-large',
     status: 414,
@@ -468,13 +485,7 @@ function tooLarge(limit: 'tags' | 'page', bytes: number, text: string): TooLarge
     bytes,
     text,
     body,
-    headers: [
-      ['Content-Type', 'text/plain; charset=utf-8'],
-      ['Content-Length', String(body.length)],
-      IDENTITY,
-      ['Cache-Control', NO_STORE],
-      ['X-Content-Type-Options', 'nosniff'],
-    ],
+    headers,
   }
 }
 
