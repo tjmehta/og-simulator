@@ -2,7 +2,7 @@
 // read from this module. Each entry keeps the id of its row in the issue's
 // claims ledger (docs-copy revision 5db9398a, claims-ledger revision faa93fbf),
 // and every sentence must stay true of lib/og-tags.ts, lib/test-cases.ts,
-// app/page.tsx, next.config.ts and the /api routes. If a word changes here,
+// app/page.tsx, proxy.ts, next.config.ts and the /api routes. If a word changes here,
 // change its ledger row too.
 //
 // Inline markup: `code` and [label](href). Example URLs are paths on the
@@ -38,6 +38,15 @@ export const REFERENCE_INTRO: Para = [
   { id: 'R0', text: `Test URLs start at \`${SITE_URL}\`.` },
   { id: 'R0b', text: 'A parameter that is missing or empty uses its default.' },
   { id: 'R0c', text: 'OG Simulator ignores parameters it does not use.' },
+  {
+    id: 'R0d',
+    text: 'A test URL can serve at most 32 KiB (32,768 bytes) of tags, counted as the tag HTML with each character at its largest escaped size on the page: `"` counts 10 bytes, `&` 9, `<` and `>` 8, `\'`, U+2028 and U+2029 6, `\\` 4, control characters 7, and any other character its UTF-8 length.',
+  },
+  {
+    id: 'R0e',
+    text: 'When a test URL exceeds that limit, `/` answers 414 with a plain-text reason instead of the page, and `/case/` answers the same 414 at its first hop.',
+  },
+  { id: 'R0f', text: 'That keeps every `/` response under 1 MiB.' },
 ]
 
 export type ParamRow = { id: string; param: string; type: string; default?: string; values: string; does: string; example: string }
@@ -191,6 +200,7 @@ export const CUSTOM_TAG_RULES: Para[] = [
     { id: 'P36', text: 'If a name appears twice, the last value wins.' },
     { id: 'P37', text: 'A pair with an empty name or an empty value is skipped.' },
   ],
+  [{ id: 'P38', text: 'A test URL serves up to 20 custom meta tags (pairs, then `site_name` and `url` if not already set); later ones are ignored.' }],
 ]
 
 export const DELAYS: Para = [
