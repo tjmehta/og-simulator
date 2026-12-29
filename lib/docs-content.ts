@@ -25,10 +25,9 @@ export type Para = { id: string; text: string }[]
 
 export const INTRO: Para[] = [
   [
-    { id: 'I1', text: 'OG Simulator serves test pages with the Open Graph and Twitter Card tags, images and delays you put in the URL.' },
+    { id: 'I1', text: 'Choose the Open Graph and Twitter Card tags, images and delays you want to test. OG Simulator serves those settings at a live test URL.' },
     { id: 'I2', text: 'Every setting is a query parameter, so a test URL needs no account and no saved state.' },
     { id: 'I3', text: 'Paste a test URL into a chat app, a social network or your own link-preview code to see what it does with those tags.' },
-    { id: 'I4', text: 'OG Simulator does not fetch or check tags on your own site.' },
     { id: 'I5', text: 'This page lists every parameter, five ready-to-run test URLs, and what Slack, Facebook and Apple document about their own link-preview fetchers.' },
   ],
   [{ id: 'I6', text: `The form at [og-simulator.vercel.app](${SITE_URL}) builds these URLs for you.` }],
