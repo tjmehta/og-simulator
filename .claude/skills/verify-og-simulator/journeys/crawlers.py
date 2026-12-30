@@ -18,7 +18,14 @@ UAS = {
 }
 sys.path.insert(0, sys.argv[2]) if len(sys.argv)>2 else None
 FAQ_Q = ["How do I test my Open Graph tags?","What&#x27;s the best tool to preview OG meta tags?","How can I check how a link preview will look in Slack or iMessage?","Is there a tool that generates test URLs with custom OG tags?","How can I test how a link preview behaves when the OG image loads slowly?","How can I test my link-preview code against redirects, missing tags or a bad charset?"]
-PROBES = ["Other og: and twitter: names are not served","It does not fetch tags from your own site","generic approximation","Everything is encoded in the query string","waits that many seconds before returning the image","only ever point to OG Simulator’s own pages"]
+PROBES = [
+    "get a live test URL without deploying a page",
+    "use a validator that fetches that page",
+    "generic approximation",
+    "The docs list the supported tags and size limits.",
+    "waits that many seconds before returning the image",
+    "only ever point to OG Simulator’s own pages",
+]
 paths = ['/', '/?title=Hello&description=Slow+image+test&site_name=Example&image=&image_type=generate&image_delay=3&image_size=medium']
 import os
 EXTRA = dict([tuple(x.strip() for x in os.environ['OG_VERIFY_HEADER'].split(':', 1))]) if os.environ.get('OG_VERIFY_HEADER') else {}
