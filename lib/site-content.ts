@@ -11,12 +11,12 @@ export const FAQ: { question: string; answer: string }[] = [
   {
     question: 'How do I test my Open Graph tags?',
     answer:
-      'Enter a title and description in OG Simulator, add images and meta tags such as og:type or og:locale, then copy the generated test URL. The page at that URL serves those values as Open Graph and Twitter Card meta tags, so you can paste it into a chat app, a social network or your own link-preview code and see what it reads. As you edit, the simulator also shows a generic preview card and the title and meta tags built from your values, exactly as the test URL serves them. It does not fetch tags from your own site; it serves the test tags you choose.',
+      'Enter a title and description in OG Simulator, add images and meta tags such as og:type or og:locale, then copy the generated test URL. The page at that URL serves those values as Open Graph and Twitter Card meta tags, so you can paste it into a chat app, a social network or your own link-preview code and see what it reads. As you edit, the simulator also shows a generic preview card and the title and meta tags built from your values, exactly as the test URL serves them.',
   },
   {
     question: "What's the best tool to preview OG meta tags?",
     answer:
-      'It depends on what you are checking. A validator that fetches an existing page checks tags you have already deployed. OG Simulator is for building test pages instead: it shows a generic preview card and the meta tags built from the values you enter, exactly as its test URL serves them, and gives you that live test URL, without deploying anything. No account is needed.',
+      'Build a link preview in OG Simulator and get a live test URL without deploying a page. Set the title, description and image, then paste the URL into the chat app or social network where you want to see the preview. No account is needed. To inspect the tags on a page that’s already live, use a validator that fetches that page.',
   },
   {
     question: 'How can I check how a link preview will look in Slack or iMessage?',
@@ -26,7 +26,7 @@ export const FAQ: { question: string; answer: string }[] = [
   {
     question: 'Is there a tool that generates test URLs with custom OG tags?',
     answer:
-      'Yes. OG Simulator builds a test URL from its form: title, description, site name, images, a page delay and custom meta tags. Everything is encoded in the query string, so the link needs no account or saved state. Custom tags can set og:title, og:description, og:url, og:type, og:site_name, og:locale, og:image:alt, twitter:card, twitter:site, twitter:creator, twitter:title and twitter:description. og:type must be an Open Graph type such as website or article, and og:image:alt is added to each image. A test URL serves up to 10 images and 20 custom meta tags, and its tags can come to at most 32 KiB, with each character counted at its largest escaped size on the page (" counts 10 bytes, & 9, < and > 8, \' 6); a test URL with more answers 414 instead of the page. Tags whose names do not start with og: or twitter: are added as plain meta name tags. Other og: and twitter: names are not served. Generated images also get og:image:type, plus og:image:width and og:image:height when the size is a preset or a custom width and height in whole pixels from 100 to 2000.',
+      'Yes. Add a custom tag like og:type or twitter:card in the form, copy the test URL and paste it into the app you’re testing. Edit a tag to get a new URL for your next try. The docs list the supported tags and size limits.',
   },
   {
     question: 'How can I test how a link preview behaves when the OG image loads slowly?',
