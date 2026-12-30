@@ -2,7 +2,7 @@
 
 > OG Simulator generates test URLs that serve the Open Graph and Twitter Card meta tags, images and load delays you choose. Use it to test link previews in chat apps and social networks, or to test your own code that reads link previews. No account is needed.
 
-OG Simulator does not fetch or check tags on your own site. It serves test tags you choose: you fill in a form, copy the generated test URL and paste it wherever you want to see a link preview. Each test URL encodes its settings in the query string, so it needs no saved state.
+Fill in the form, copy the live test URL and paste it wherever you want to see a link preview. The URL encodes the settings you picked in its query string, so it needs no saved state.
 
 ## Pages
 

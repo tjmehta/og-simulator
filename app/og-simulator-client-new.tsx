@@ -648,7 +648,7 @@ export default function OGSimulatorClientNew({ baseUrl }: { baseUrl: string }) {
                             {tag.name && tag.name !== 'custom' && tag.value && !isServedTagName(tag.name) && (
                               <p className="text-xs text-amber-700 dark:text-amber-400 text-pretty">
                                 {tag.name.startsWith('og:') || tag.name.startsWith('twitter:')
-                                  ? 'Not served. OG Simulator serves only the og: and twitter: tags listed in the FAQ.'
+                                  ? 'This tag is skipped. The docs list the supported og: and twitter: tags.'
                                   : 'Not served. Next.js cannot render a meta tag with this name.'}
                               </p>
                             )}
